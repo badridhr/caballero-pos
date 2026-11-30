@@ -298,7 +298,7 @@ function makeTsplLabel(options){
 function sendRawLabel(printer, bytes){
   return new Promise((resolve,reject)=>{
     const tempDir=fs.mkdtempSync(path.join(app.getPath('temp'),'atelier-label-'));
-    const dataFile=path.join(tempDir,'label.prn'),script=path.join(__dirname,'print-raw.ps1');
+    const dataFile=path.join(tempDir,'label.prn'),script=app.isPackaged?path.join(process.resourcesPath,'print-raw.ps1'):path.join(__dirname,'print-raw.ps1');
     fs.writeFileSync(dataFile,bytes);
     execFile('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,printer,dataFile],{windowsHide:true,timeout:30000,maxBuffer:1024*1024},(error,stdout,stderr)=>{
       try{fs.rmSync(tempDir,{recursive:true,force:true});}catch{}

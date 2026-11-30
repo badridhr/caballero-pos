@@ -1,6 +1,6 @@
 {
   "name": "pos-atelier",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "description": "Logiciel de caisse local pour Windows",
   "main": "electron/main.cjs",
   "scripts": {
@@ -41,6 +41,10 @@
       {
         "from": "app-update.yml",
         "to": "app-update.yml"
+      },
+      {
+        "from": "electron/print-raw.ps1",
+        "to": "print-raw.ps1"
       }
     ],
     "files": [
