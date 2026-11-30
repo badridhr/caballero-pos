@@ -3644,19 +3644,26 @@ a { color: var(--ds-text); text-decoration: none; }
   letter-spacing: .08em;
 }
 
-.noteEditorTitle {
+.app .noteEditorTitle {
   width: 100%;
+  min-height: 0 !important;
   margin-top: 12px;
   padding: 0 !important;
   border: 0 !important;
+  border-radius: 0 !important;
   background: transparent !important;
   color: var(--ds-text) !important;
   font-size: clamp(20px, 2.4vw, 28px) !important;
   font-weight: 750 !important;
+  line-height: 1.2 !important;
   box-shadow: none !important;
 }
 
-.noteEditorTitle:focus { outline: none; }
+.app .noteEditorTitle:focus {
+  outline: none;
+  border: 0 !important;
+  box-shadow: none !important;
+}
 
 .noteColorPicker {
   display: flex;
