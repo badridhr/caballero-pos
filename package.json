@@ -1,6 +1,6 @@
 {
   "name": "pos-atelier",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Logiciel de caisse local pour Windows",
   "main": "electron/main.cjs",
   "scripts": {
@@ -10,7 +10,7 @@
     "release": "node scripts/release.cjs"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.119.2",
+    "@supabase/supabase-js": "2.49.4",
     "dotenv": "^18.0.10",
     "electron-log": "^5.4.4",
     "electron-updater": "^6.8.11",
@@ -24,7 +24,7 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
-    "electron": "^33.2.1",
+    "electron": "22.3.27",
     "electron-builder": "^25.1.8",
     "vite": "^6.0.5",
     "wait-on": "^8.0.1"
@@ -64,7 +64,7 @@
     }
   },
   "allowScripts": {
-    "electron@33.4.11": true,
+    "electron@22.3.27": true,
     "esbuild@0.25.12": true
   }
 }
