@@ -200,3 +200,105 @@ html, body {
   .sidebar, .topbar, .toast { display: none !important; }
   .main { margin-left: 0 !important; }
 }
+
+/* Catalogue products: clearer hierarchy and calmer row separation. */
+.app .productTable {
+  border: 1px solid var(--ds-border);
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(255,255,255,0.025), transparent 42%), var(--ds-surface-1);
+  box-shadow: 0 16px 38px rgba(0,0,0,0.16);
+}
+
+.app .productTable table {
+  min-width: 780px;
+  border-collapse: separate;
+  border-spacing: 0 6px;
+  padding: 0 10px 6px;
+}
+
+.app .productTable thead th {
+  padding: 14px 12px 10px;
+  background: transparent;
+  border-bottom-color: var(--ds-border-mid);
+}
+
+.app .productTable tbody tr td {
+  padding: 13px 12px;
+  background: rgba(255,255,255,0.018);
+  border-top: 1px solid rgba(255,255,255,0.035);
+  border-bottom: 1px solid rgba(255,255,255,0.035);
+}
+
+.app .productTable tbody tr td:first-child {
+  border-left: 1px solid rgba(255,255,255,0.035);
+  border-radius: 12px 0 0 12px;
+}
+
+.app .productTable tbody tr td:last-child {
+  border-right: 1px solid rgba(255,255,255,0.035);
+  border-radius: 0 12px 12px 0;
+}
+
+.app .productTable tbody tr:hover td {
+  background: var(--ds-surface-2);
+  border-color: var(--ds-border-mid);
+}
+
+.app .productTable .productcell {
+  min-width: 210px;
+  gap: 12px;
+}
+
+.app .productTable .productcell img,
+.app .productTable .productplaceholder {
+  width: 44px;
+  height: 44px;
+  flex-basis: 44px;
+  border: 1px solid var(--ds-border-mid);
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.app .productTable .productcell .strong {
+  color: var(--ds-text);
+  font-size: 13px;
+}
+
+.app .productTable .productcell small {
+  width: fit-content;
+  padding: 3px 7px;
+  border: 1px solid var(--ds-border);
+  border-radius: 999px;
+  background: var(--ds-surface-2);
+  color: var(--ds-text-muted);
+  font-size: 9px;
+}
+
+.app .productTable tbody td:nth-child(2) {
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  color: var(--ds-text-muted);
+}
+
+.app .productTable tbody td:nth-child(4) {
+  color: var(--ds-text);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.app .productTable tbody tr:last-child td {
+  border-bottom: 1px solid rgba(255,255,255,0.035);
+}
+
+.app .productTable tbody td.right {
+  white-space: nowrap;
+  padding-left: 18px;
+}
+
+.app .productTable tbody td.right > button + button {
+  margin-left: 8px;
+}
+
+.app .productTable tbody td.right .smallbtn {
+  min-width: 96px;
+  justify-content: center;
+}

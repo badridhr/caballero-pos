@@ -231,12 +231,12 @@ function makeTsplLabel(options){
   const lines=[];
   const x=Math.round(marginX*scale),top=Math.round(marginY*scale),dotsH=Math.round((height-marginY*2)*scale),printableWidth=Math.max(1,Math.round((width-marginX*2)*scale));
   if(options.template==='caballero'){
-    const name=tsplText(options.productName),price=tsplText(`${options.price} DA`),variant=tsplText(options.variantLabel);
-    const rows=[name,price,variant].filter(Boolean),maxLength=Math.max(1,...rows.map(text=>text.length));
+    const price=tsplText(`${options.price} DA`),variant=tsplText(options.variantLabel);
+    const rows=[variant,price].filter(Boolean),maxLength=Math.max(1,...rows.map(text=>text.length));
     const minBarcodeHeight=Math.min(24,Math.max(14,Math.floor(dotsH*.24)));
     const scaleX=Math.floor(printableWidth/(maxLength*8));
     const scaleY=rows.length?Math.floor((dotsH-minBarcodeHeight-4)/(rows.length*12)):4;
-    const textScale=Math.max(1,Math.min(4,scaleX,scaleY));
+    const textScale=Math.max(1,Math.min(2,scaleX,scaleY));
     let y=top;
     for(const text of rows){const textX=x+Math.max(0,Math.floor((printableWidth-text.length*8*textScale)/2));lines.push(`TEXT ${textX},${y},"1",0,${textScale},${textScale},"${text}"`);y+=12*textScale;}
     const barcodeY=rows.length?y+2:top+Math.floor((dotsH-Math.floor(dotsH*.72))/2);

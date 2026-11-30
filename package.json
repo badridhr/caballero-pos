@@ -1,6 +1,6 @@
 {
   "name": "pos-atelier",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Logiciel de caisse local pour Windows",
   "main": "electron/main.cjs",
   "scripts": {
@@ -49,7 +49,7 @@
     },
     "win": {
       "target": "nsis",
-      "signAndEditExecutable": false
+      "icon": "assets/icon.ico"
     },
     "nsis": {
       "oneClick": false,
