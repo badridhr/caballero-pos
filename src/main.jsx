@@ -4,6 +4,7 @@ import receiptLogo from './assets/caballero-logo-full.png?inline';
 const call=async(action,data)=>{const r=await window.pos.invoke(action,data);if(!r.ok)throw Error(r.error);return r.data};const money=n=>new Intl.NumberFormat('fr-DZ',{maximumFractionDigits:2}).format(+n||0)+' '+(localStorage.getItem('caballero_currency')||'DA');const date=s=>new Date(s).toLocaleString('fr-DZ',{dateStyle:'short',timeStyle:'short'});const blank={name:'',sku:'',barcode:'',barcode_format:'CODE128',category:'Général',cost:'',price:'',stock:0,min_stock:0,brand:'',description:'',image:'',variants:[]};
 function App(){
   const [user,setUser]=useState(null),[view,setView]=useState('dashboard'),[dark,setDark]=useState(true),[toast,setToast]=useState(''),[version,setVersion]=useState(0),[settings,setSettings]=useState({store:'CABALLERO',tax:'0',currency:'DA',accent:'emerald',auto_print:'true'}),[accent,setAccent]=useState(()=>localStorage.getItem('caballero_accent')||'emerald'),[labelProductId,setLabelProductId]=useState(''),[zoomImage,setZoomImage]=useState(null),[clock,setClock]=useState(()=>new Date()),[networkOnline,setNetworkOnline]=useState(null),[todaySold,setTodaySold]=useState(()=>Number(localStorage.getItem('caballero_sales_badge'))||0),[todayStockOut,setTodayStockOut]=useState(()=>Number(localStorage.getItem('caballero_stock_badge'))||0),[checkoutItems,setCheckoutItems]=useState(()=>{try{return JSON.parse(localStorage.getItem('caballero_checkout_cart')||'[]')}catch{return []}});
+  const [scannedStock,setScannedStock]=useState(null),dashboardScan=useRef({text:'',times:[],timer:null}),dashboardScanLock=useRef(false);
   useEffect(()=>{const timer=setInterval(()=>setClock(new Date()),1000);return()=>clearInterval(timer)},[]);
   useEffect(()=>{
     const off=window.pos?.onNetworkStatus?.(({online})=>setNetworkOnline(online));
@@ -46,6 +47,49 @@ function App(){
   },[]);
   const refresh=()=>setVersion(v=>v+1);
   const notify=m=>{setToast(m);setTimeout(()=>setToast(''),2800)};
+  useEffect(()=>{
+    if(!user||view!=='dashboard'){setScannedStock(null);return}
+    let active=true;
+    const state=dashboardScan.current;
+    const clear=()=>{clearTimeout(state.timer);state.text='';state.times=[];state.timer=null};
+    const process=async raw=>{
+      const code=String(raw||'').replace(/[\x00-\x1F\x7F]/g,'').replace(/^\](?:C0|C1|E0|E4|A0)/i,'').replace(/[&\u00e9\u0022\u0027\u0028\-\u00e8_\u00e7\u00e0]/g,c=>String.fromCharCode(48+{38:1,233:2,34:3,39:4,40:5,45:6,232:7,95:8,231:9,224:0}[c.charCodeAt(0)])).trim();
+      if(code.length<4||dashboardScanLock.current)return;
+      dashboardScanLock.current=true;
+      try{
+        const product=await call('scanBarcode',{code});
+        if(!active)return;
+        if(product)setScannedStock({product,code});
+        else notify('Code-barres inconnu : '+code);
+      }catch(error){if(active)notify(error.message)}
+      finally{dashboardScanLock.current=false}
+    };
+    const onKey=e=>{
+      if(document.activeElement?.matches?.('input,textarea,select,[contenteditable="true"]')){clear();return}
+      if(e.key==='Enter'||e.key==='Tab'){
+        if(state.text.length>=4&&state.times.length>=4){e.preventDefault();const code=state.text;clear();process(code)}
+        else clear();
+        return;
+      }
+      if(e.key.length!==1||e.ctrlKey||e.altKey||e.metaKey)return;
+      const now=Date.now();
+      if(state.times.length&&now-state.times[state.times.length-1]>250)clear();
+      state.text+=e.key;
+      state.times.push(now);
+      if(state.text.length>=5){
+        clearTimeout(state.timer);
+        state.timer=setTimeout(()=>{
+          const gaps=state.times.slice(1).map((time,index)=>time-state.times[index]);
+          const fast=gaps.length>=4&&gaps.reduce((sum,gap)=>sum+gap,0)/gaps.length<90;
+          const code=state.text;
+          clear();
+          if(fast)process(code);
+        },180);
+      }
+    };
+    window.addEventListener('keydown',onKey,true);
+    return()=>{active=false;window.removeEventListener('keydown',onKey,true);clear()};
+  },[user,view]);
   const changeAccent=next=>{setAccent(next);localStorage.setItem('caballero_accent',next);setSettings(s=>({...s,accent:next}));if(user?.role==='Administrateur')call('saveSettings',{accent:next}).catch(()=>{})};
   useEffect(()=>{if(user)call('settings').then(s=>{localStorage.setItem('caballero_currency',s.currency||'DA');setSettings(s);setDark(s.theme!=='light');if(s.accent){setAccent(s.accent);localStorage.setItem('caballero_accent',s.accent)}}).catch(()=>{})},[user]);
   if(!user)return <Login onLogin={u=>{setView('dashboard');setUser(u)}}/>;
@@ -80,6 +124,7 @@ function App(){
         {view==='dashboard'?<Dashboard version={version} settings={settings} go={setView}/>:view==='checkout'?<Checkout version={version} refresh={refresh} notify={notify} settings={settings} items={checkoutItems} setItems={setCheckoutItems} onSaleCompleted={addSaleBadge} onPreview={(src,title)=>setZoomImage({src,title})}/>:view==='products'?<Products version={version} refresh={refresh} notify={notify} onLabel={p=>{setLabelProductId(String(p.id));setView('labels')}} onPreview={(src,title)=>setZoomImage({src,title})}/>:view==='sales'?<Sales version={version} refresh={refresh} notify={notify} settings={settings}/>:view==='categories'?<Categories version={version} refresh={refresh} notify={notify} onPreview={(src,title)=>setZoomImage({src,title})}/>:view==='labels'?<PriceLabels settings={settings} notify={notify} initialProductId={labelProductId}/>:view==='stock'?<Stock version={version} refresh={refresh} notify={notify}/>:view==='notes'?<NotesPage/>:<SettingsPage version={version} refresh={refresh} notify={notify} settings={settings} onSettings={s=>{setSettings(s);if(s.accent)changeAccent(s.accent)}} onDataReset={()=>{setTodaySold(0);setTodayStockOut(0);localStorage.setItem('caballero_sales_badge','0');localStorage.setItem('caballero_stock_badge','0')}} user={user}/>}
       </section>
       {zoomImage&&<Lightbox image={zoomImage} close={()=>setZoomImage(null)}/>}
+      {view==='dashboard'&&scannedStock&&<StockScanModal result={scannedStock} close={()=>setScannedStock(null)}/>}
       {toast&&<div className="toast"><Check size={17}/>{toast}</div>}
     </main>
   </div>
@@ -142,5 +187,21 @@ function NotesPage(){
 }
 function colorHex(c){const s=String(c||'').toLowerCase().trim();if(!s)return null;if(/noir|black/.test(s))return'#18181b';if(/blanc|white|ivoire/.test(s))return'#f4f4f5';if(/marine|navy|nuit/.test(s))return'#1e3a8a';if(/bleu|blue|ciel/.test(s))return'#3b82f6';if(/rouge|red|bordeaux/.test(s))return'#dc2626';if(/vert|green|kaki|olive/.test(s))return'#16a34a';if(/gris|grey|gray/.test(s))return'#71717a';if(/beige|sable|camel/.test(s))return'#d6b88d';if(/marron|brown|chocolat/.test(s))return'#78350f';if(/jaune|yellow|or|gold/.test(s))return'#eab308';if(/rose|pink/.test(s))return'#ec4899';if(/orange/.test(s))return'#f97316';if(/violet|purple/.test(s))return'#9333ea';return null}
 function Lightbox({image,close}){useEffect(()=>{const k=e=>{if(e.key==='Escape')close()};window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k)},[close]);return <div className="lightboxBack" onClick={e=>e.target===e.currentTarget&&close()}><div className="lightboxCard"><button type="button" className="lightboxClose" onClick={close} title="Fermer (Échap)"><X size={18}/></button><img src={image.src} alt={image.title||'Photo'}/>{image.title&&<div className="lightboxCaption">{image.title}</div>}</div></div>}
-function Modal({title,close,children}){return <div className="modalback" onMouseDown={e=>e.target===e.currentTarget&&close()}><div className="modal"><div className="modalhead"><h3>{title}</h3><button className="iconbtn" onClick={close}><X size={18}/></button></div>{children}</div></div>}function Loading(){return <div className="loading">Chargement…</div>}
+function StockScanModal({result,close}){
+  const {product,code}=result,stock=Number(product.stock)||0,threshold=Number(product.min_stock)||0;
+  const variant=[product.size,product.color].filter(Boolean).join(' · ');
+  const status=stock<=0?'En rupture de stock':stock<=threshold?'Stock faible':'Disponible';
+  useEffect(()=>{const onKey=e=>{if(e.key==='Escape')close()};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[close]);
+  return <Modal title="Stock du produit" close={close} className="scanStockModal">
+    <div className="scanStockContent">
+      <div className="scanStockProduct">
+        {product.image&&<img src={product.image} alt=""/>}
+        <div><strong>{product.name}</strong>{variant&&<span>{variant}</span>}<small>Code-barres : {code}</small></div>
+      </div>
+      <div className={`scanStockQuantity ${stock<=0?'out':stock<=threshold?'low':'available'}`}><strong>{stock}</strong><span>unités en stock</span></div>
+      <div className={`scanStockStatus ${stock<=0?'out':stock<=threshold?'low':'available'}`}>{status}</div>
+    </div>
+  </Modal>
+}
+function Modal({title,close,children,className=''}){return <div className="modalback" onMouseDown={e=>e.target===e.currentTarget&&close()}><div className={'modal '+className}><div className="modalhead"><h3>{title}</h3><button className="iconbtn" onClick={close}><X size={18}/></button></div>{children}</div></div>}function Loading(){return <div className="loading">Chargement…</div>}
 createRoot(document.getElementById('root')).render(<App/>);
