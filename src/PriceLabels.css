@@ -1,0 +1,123 @@
+/* CABALLERO — PriceLabels.css
+   Thème Noir & Blanc Luxe intégré au Design System v3.1 */
+
+.labelCodeValue {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 14px;
+  margin: 0 0 20px;
+  border: 1px solid var(--ds-border-mid, #2e2e35);
+  border-radius: var(--ds-radius-sm, 6px);
+  background: var(--ds-surface-2, #19191d);
+}
+
+.labelCodeValue span {
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--ds-text-subtle, #71717a);
+  text-transform: uppercase;
+}
+
+.labelCodeValue b {
+  font: 12px 'Consolas', 'SFMono-Regular', monospace;
+  letter-spacing: 0.04em;
+  color: var(--ds-text, #fafafa);
+  overflow-wrap: anywhere;
+}
+
+.labelPreviewName {
+  font-size: 9px;
+  line-height: 1.1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.labelError {
+  margin: 6px 0 0;
+  text-align: center;
+  color: var(--ds-danger, #f87171);
+  font-size: 10px;
+}
+
+.labelHistoryPanel {
+  margin: 16px 0 24px;
+  padding: 18px 22px;
+  border: 1px solid var(--ds-border, #222227);
+  border-radius: var(--ds-radius-lg, 14px);
+  background: var(--ds-surface-1, #121215);
+  color: var(--ds-text, #fafafa);
+}
+
+.labelHistoryPanel > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--ds-border, #222227);
+  padding-bottom: 14px;
+}
+
+.labelHistoryPanel h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ds-text, #fafafa);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.labelHistoryPanel header p {
+  margin: 6px 0 0;
+  color: var(--ds-text-muted, #a1a1aa);
+  font-size: 10px;
+}
+
+.labelHistoryList article {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--ds-border, #222227);
+}
+
+.labelHistoryList article:last-child { border-bottom: 0; }
+
+.labelHistoryList article > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.labelHistoryList article b { font-size: 12px; color: var(--ds-text, #fafafa); }
+
+.labelHistoryList article small {
+  font: 10px 'Consolas', monospace;
+  color: var(--ds-text-muted, #a1a1aa);
+  overflow-wrap: anywhere;
+}
+
+.labelHistoryList .secondary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.labelHistoryEmpty {
+  margin: 15px 0 0;
+  color: var(--ds-text-subtle, #71717a);
+  font-size: 11px;
+}
+
+@media (max-width: 900px) {
+  .labelHistoryPanel { padding: 14px; }
+  .labelHistoryList article { align-items: flex-start; }
+  .labelHistoryPanel > header { align-items: flex-start; }
+}
