@@ -1,0 +1,6 @@
+provider: github
+owner: badridhr
+repo: caballero-pos
+private: false
+releaseType: release
+updaterCacheDirName: pos-atelier-updater
