@@ -4,6 +4,7 @@ release/
 release*/
 .env*
 !.env.example
+store.env
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal

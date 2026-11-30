@@ -1,6 +1,6 @@
 {
   "name": "pos-atelier",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Logiciel de caisse local pour Windows",
   "main": "electron/main.cjs",
   "scripts": {
@@ -32,6 +32,12 @@
   "build": {
     "appId": "dz.atelier.pos",
     "productName": "CABALLERO",
+    "extraResources": [
+      {
+        "from": "store.env",
+        "to": "store.env"
+      }
+    ],
     "files": [
       "dist/**/*",
       "electron/**/*",

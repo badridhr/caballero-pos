@@ -3,7 +3,7 @@
  * Usage: npm run release
  * 
  * Prérequis:
- *   - GH_TOKEN=<token> dans .env (token GitHub avec scope "repo")
+ *   - GH_TOKEN=<token avec accès aux releases> dans .env ou dans l'environnement
  *   - git initialisé et remote "origin" pointant vers GitHub
  *   - npm version patch|minor|major exécuté avant (ou modifier version dans package.json)
  */
@@ -19,12 +19,13 @@ if (fs.existsSync(envPath)) {
   const lines = fs.readFileSync(envPath, 'utf8').split('\n');
   for (const line of lines) {
     const [key, ...rest] = line.trim().split('=');
-    if (key && rest.length) process.env[key.trim()] = rest.join('=').trim();
+    if (key && rest.length && !process.env[key.trim()]) process.env[key.trim()] = rest.join('=').trim();
   }
 }
 
 const pkg = require('../package.json');
 const version = pkg.version;
+const storeEnvPath = path.join(__dirname, '../store.env');
 
 // Validation
 if (!process.env.GH_TOKEN) {
@@ -44,6 +45,15 @@ function run(cmd, label) {
 }
 
 try {
+  const storeValues = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY'].map((key) => {
+    const value = process.env[key];
+    if (!value || /[\r\n]/.test(value)) {
+      throw new Error(`${key} doit être configuré dans .env ou dans l'environnement.`);
+    }
+    return `${key}=${value}`;
+  });
+  fs.writeFileSync(storeEnvPath, `${storeValues.join('\n')}\n`, { encoding: 'utf8', mode: 0o600 });
+
   run('npm run build', 'Compilation Vite (interface)');
   run('npx electron-builder --publish always', 'Construction + publication vers GitHub Releases');
 
@@ -53,6 +63,8 @@ try {
   console.log('╚══════════════════════════════════════════╝\n');
 } catch (err) {
   console.error('\n❌  Échec de la publication :', err.message);
-  process.exit(1);
+  process.exitCode = 1;
+} finally {
+  if (fs.existsSync(storeEnvPath)) fs.unlinkSync(storeEnvPath);
 }
 
