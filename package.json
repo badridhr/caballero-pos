@@ -1,6 +1,6 @@
 {
   "name": "pos-atelier",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Logiciel de caisse local pour Windows",
   "main": "electron/main.cjs",
   "scripts": {
@@ -51,7 +51,7 @@
     },
     "publish": {
       "provider": "github",
-      "owner": "BADRII",
+      "owner": "badridhr",
       "repo": "caballero-pos",
       "private": false,
       "releaseType": "release"
