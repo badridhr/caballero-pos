@@ -21,6 +21,11 @@ contextBridge.exposeInMainWorld('pos', {
     ipcRenderer.on('pos:cloud-sync-progress', listener);
     return () => ipcRenderer.removeListener('pos:cloud-sync-progress', listener);
   },
+  onNetworkStatus: (cb) => {
+    const listener = (_e, payload) => cb(payload);
+    ipcRenderer.on('pos:network-status', listener);
+    return () => ipcRenderer.removeListener('pos:network-status', listener);
+  },
   onAppNotification: (cb) => {
     const listener = (_e, payload) => cb(payload);
     ipcRenderer.on('pos:app-notification', listener);

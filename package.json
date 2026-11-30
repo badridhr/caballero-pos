@@ -1,11 +1,12 @@
 {
   "name": "pos-atelier",
-  "version": "1.0.7",
+  "version": "1.0.9",
   "description": "Logiciel de caisse local pour Windows",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && node scripts/dev-electron.cjs\"",
     "build": "vite build",
+    "build:windows": "node scripts/build-windows.cjs",
     "start": "electron .",
     "release": "node scripts/release.cjs"
   },

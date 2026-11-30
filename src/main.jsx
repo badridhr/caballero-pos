@@ -3,8 +3,18 @@ import caballeroLogo from './assets/caballero-logo-mark.png';import caballeroLog
 import receiptLogo from './assets/caballero-logo-full.png?inline';
 const call=async(action,data)=>{const r=await window.pos.invoke(action,data);if(!r.ok)throw Error(r.error);return r.data};const money=n=>new Intl.NumberFormat('fr-DZ',{maximumFractionDigits:2}).format(+n||0)+' '+(localStorage.getItem('caballero_currency')||'DA');const date=s=>new Date(s).toLocaleString('fr-DZ',{dateStyle:'short',timeStyle:'short'});const blank={name:'',sku:'',barcode:'',barcode_format:'CODE128',category:'Général',cost:'',price:'',stock:0,min_stock:0,brand:'',description:'',image:'',variants:[]};
 function App(){
-  const [user,setUser]=useState(null),[view,setView]=useState('dashboard'),[dark,setDark]=useState(true),[toast,setToast]=useState(''),[version,setVersion]=useState(0),[settings,setSettings]=useState({store:'CABALLERO',tax:'0',currency:'DA',accent:'emerald',auto_print:'true'}),[accent,setAccent]=useState(()=>localStorage.getItem('caballero_accent')||'emerald'),[labelProductId,setLabelProductId]=useState(''),[zoomImage,setZoomImage]=useState(null),[clock,setClock]=useState(()=>new Date()),[todaySold,setTodaySold]=useState(()=>Number(localStorage.getItem('caballero_sales_badge'))||0),[todayStockOut,setTodayStockOut]=useState(()=>Number(localStorage.getItem('caballero_stock_badge'))||0),[checkoutItems,setCheckoutItems]=useState(()=>{try{return JSON.parse(localStorage.getItem('caballero_checkout_cart')||'[]')}catch{return []}});
+  const [user,setUser]=useState(null),[view,setView]=useState('dashboard'),[dark,setDark]=useState(true),[toast,setToast]=useState(''),[version,setVersion]=useState(0),[settings,setSettings]=useState({store:'CABALLERO',tax:'0',currency:'DA',accent:'emerald',auto_print:'true'}),[accent,setAccent]=useState(()=>localStorage.getItem('caballero_accent')||'emerald'),[labelProductId,setLabelProductId]=useState(''),[zoomImage,setZoomImage]=useState(null),[clock,setClock]=useState(()=>new Date()),[networkOnline,setNetworkOnline]=useState(null),[todaySold,setTodaySold]=useState(()=>Number(localStorage.getItem('caballero_sales_badge'))||0),[todayStockOut,setTodayStockOut]=useState(()=>Number(localStorage.getItem('caballero_stock_badge'))||0),[checkoutItems,setCheckoutItems]=useState(()=>{try{return JSON.parse(localStorage.getItem('caballero_checkout_cart')||'[]')}catch{return []}});
   useEffect(()=>{const timer=setInterval(()=>setClock(new Date()),1000);return()=>clearInterval(timer)},[]);
+  useEffect(()=>{
+    const off=window.pos?.onNetworkStatus?.(({online})=>setNetworkOnline(online));
+    return()=>off?.();
+  },[]);
+  useEffect(()=>{
+    if(!user)return;
+    let active=true;
+    call('cloudStatus').then(status=>{if(active)setNetworkOnline(status.online)}).catch(()=>{if(active)setNetworkOnline(false)});
+    return()=>{active=false};
+  },[user]);
   useEffect(()=>{localStorage.setItem('caballero_checkout_cart',JSON.stringify(checkoutItems))},[checkoutItems]);
   useEffect(()=>{localStorage.setItem('caballero_currency',settings.currency||'DA')},[settings.currency]);
   const addSaleBadge=quantity=>{
@@ -53,7 +63,7 @@ function App(){
         {id==='stock'&&todayStockOut<0&&<span className="navkey stockBadge">{todayStockOut}</span>}
         {['sales','stock','products','categories','settings'].includes(id)&&<NotificationBadge section={id} active={view===id&&id!=='settings'}/>}
       </button>)}</nav>
-      <div className="sidebottom"><div className="offline"><span className="dot"/>Système hors ligne</div><div className="usercard"><div className="avatar">{user.username[0].toUpperCase()}</div><div className="usertext"><b>{user.username}</b><small>{user.role}</small></div><button className="iconbtn" title="Déconnexion" onClick={()=>{call('logout').finally(()=>setUser(null))}}><LogOut size={16}/></button></div><div className="devCredit sideCredit">Créé par <b>badriidev.com</b></div></div>
+      <div className="sidebottom"><div className={'offline '+(networkOnline===true?'is-online':networkOnline===false?'is-offline':'is-checking')} aria-live="polite"><span className="dot"/>{networkOnline===true?'En ligne':networkOnline===false?'Hors ligne':'Vérification de la connexion…'}</div><div className="usercard"><div className="avatar">{user.username[0].toUpperCase()}</div><div className="usertext"><b>{user.username}</b><small>{user.role}</small></div><button className="iconbtn" title="Déconnexion" onClick={()=>{call('logout').finally(()=>setUser(null))}}><LogOut size={16}/></button></div><div className="devCredit sideCredit">Créé par <b>badriidev.com</b></div></div>
     </aside>
     <main className="main">
       <header className="topbar">

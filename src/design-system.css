@@ -397,6 +397,12 @@ a { color: var(--ds-text); text-decoration: none; }
   flex-shrink: 0;
 }
 
+.app .offline.is-online { color: var(--ds-success); }
+.app .offline.is-offline { color: var(--ds-warning); }
+.app .offline.is-online .dot { background: var(--ds-success); }
+.app .offline.is-offline .dot { background: var(--ds-warning); }
+.app .offline.is-checking .dot { background: var(--ds-text-subtle); }
+
 .app .usercard {
   display: flex;
   align-items: center;

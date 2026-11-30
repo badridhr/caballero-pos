@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const https = require('node:https');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 const initSqlJs = require('sql.js');
@@ -18,7 +19,7 @@ autoUpdater.logger.transports.file.level = 'info';
 autoUpdater.autoDownload = true;
 autoUpdater.autoInstallOnAppQuit = true;
 
-let db, dbFile, activeUser = null, mainWindow = null, cloudClient = null, cloudUserId = null, cloudError = '', cloudSyncTimer = null, cloudSyncRunning = false;
+let db, dbFile, activeUser = null, mainWindow = null, cloudClient = null, cloudUserId = null, cloudConnected = false, cloudError = '', cloudSyncTimer = null, cloudSyncRunning = false, networkOnline = null, networkCheckRunning = false;
 const ticketWindows = new Set();
 function hashPassword(password) { const salt=crypto.randomBytes(16).toString('hex'); return `${salt}:${crypto.scryptSync(password,salt,64).toString('hex')}`; }
 function verifyPassword(password,stored) { const [salt,hash]=String(stored).split(':'); if(!salt||!hash)return stored===password; const actual=crypto.scryptSync(password,salt,64); return actual.length===Buffer.from(hash,'hex').length&&crypto.timingSafeEqual(actual,Buffer.from(hash,'hex')); }
@@ -156,6 +157,47 @@ async function initCloud() {
   if(!data.session){const signed=await cloudClient.auth.signInAnonymously();if(signed.error)throw signed.error;data={session:signed.data.session};}
   cloudUserId=data.session.user.id;cloudError='';await syncCloudProducts();return true;
 }
+function probeSupabaseAvailability() {
+  if(!process.env.SUPABASE_URL)return Promise.resolve(null);
+  let endpoint;
+  try{endpoint=new URL('/auth/v1/health',process.env.SUPABASE_URL);}catch{return Promise.resolve(null);}
+  if(endpoint.protocol!=='https:')return Promise.resolve(null);
+  return new Promise(resolve=>{
+    let settled=false;
+    const finish=online=>{if(settled)return;settled=true;resolve(online);};
+    const request=https.get(endpoint,{timeout:5000},response=>{response.resume();finish(true);});
+    request.setTimeout(5000,()=>request.destroy(Error('Connexion Supabase expirée.')));
+    request.on('error',()=>finish(false));
+  });
+}
+function setNetworkStatus(online) {
+  if(networkOnline===online)return;
+  networkOnline=online;
+  if(!online)cloudConnected=false;
+  if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('pos:network-status',{online});
+}
+async function refreshNetworkStatus() {
+  if(networkCheckRunning)return networkOnline;
+  networkCheckRunning=true;
+  try{
+    const previous=networkOnline,online=await probeSupabaseAvailability();
+    setNetworkStatus(online);
+    if(previous===false&&online===true){cloudError='';scheduleCloudSync();}
+    return online;
+  }finally{networkCheckRunning=false;}
+}
+function isNetworkFailure(error) {
+  return /ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|socket hang up|network error|failed to fetch|fetcherror/i.test(String(error?.message||error));
+}
+function handleCloudFailure(error) {
+  cloudConnected=false;
+  if(isNetworkFailure(error)){
+    setNetworkStatus(false);
+    cloudError='Supabase est inaccessible. Les modifications restent enregistrées sur cet appareil.';
+    return;
+  }
+  cloudError=String(error?.message||error);
+}
 async function syncCloudProducts(onProgress) {
   if(!cloudClient||!cloudUserId)throw Error('Supabase non connecté. Vérifie la configuration et active les connexions anonymes dans Supabase Auth.');
   let pushed=0,pulled=0,phaseStartedAt=Date.now(),lastPhase='';
@@ -204,12 +246,13 @@ async function syncCloudProducts(onProgress) {
   }
   db.persist();
   const result={pushed,pulled,pending:db.prepare('SELECT COUNT(*) n FROM sync_queue').get().n};
+  cloudConnected=true;
   if(result.pending===0)sendAppNotification({action:'resolve',key:'cloud-pending',type:'success',title:'Synchronisation terminée',message:'Tous les changements locaux ont été envoyés dans le cloud.'});
   report({phase:'complete',completed:jobs.length,total:jobs.length,...result});
   return result;
 }
 function scheduleCloudSync(){
-  if(cloudSyncTimer||cloudSyncRunning)return;
+  if(networkOnline===false||cloudSyncTimer||cloudSyncRunning)return;
   cloudSyncTimer=setTimeout(async()=>{
     cloudSyncTimer=null;if(cloudSyncRunning)return;cloudSyncRunning=true;
     try{
@@ -217,8 +260,8 @@ function scheduleCloudSync(){
       else await syncCloudProducts();
       cloudError='';
     }catch(error){
-      cloudError=error.message;
-      sendAppNotification({key:`cloud-error:${error.message}`,section:'settings',settingsTab:'cloud',type:'error',title:'Problème de synchronisation cloud',message:error.message});
+      handleCloudFailure(error);
+      if(networkOnline!==false)sendAppNotification({key:`cloud-error:${error.message}`,section:'settings',settingsTab:'cloud',type:'error',title:'Problème de synchronisation cloud',message:error.message});
     }
     finally{cloudSyncRunning=false;}
   },350);
@@ -282,12 +325,12 @@ function api(channel, data={}) {
     case 'ensureBarcode': { const p=db.prepare('SELECT id,barcode,barcode_format,variants FROM products WHERE id=?').get(data.id); if(!p)throw Error('Produit introuvable.'); const format=normalizeBarcodeFormat(data.format||p.barcode_format||'CODE128'),valid=format==='CODE128'?!!p.barcode:format==='EAN13'?/^\d{13}$/.test(p.barcode||'')&&eanCheckDigit(p.barcode.slice(0,12))===p.barcode.slice(-1):/^\d{8}$/.test(p.barcode||'')&&eanCheckDigit(p.barcode.slice(0,7))===p.barcode.slice(-1); const code=valid?p.barcode:generateUniqueBarcode(format,p.id,new Set(readVariants(p.variants).map(v=>v.barcode).filter(Boolean))); if(code!==p.barcode||format!==p.barcode_format){db.prepare('UPDATE products SET barcode=?,barcode_format=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(code,format,p.id);queueProduct(p.id);log('Code-barres '+format+' cree pour produit #'+p.id);}return code; }
     case 'ensureVariantBarcode': { const p=db.prepare('SELECT * FROM products WHERE id=?').get(data.productId); if(!p)throw Error('Produit introuvable.'); const variants=readVariants(p.variants),v=variants.find(x=>String(x.id)===String(data.variantId)); if(!v)throw Error('Variante introuvable.'); const format=normalizeBarcodeFormat(data.format||v.barcode_format||'CODE128'),valid=format==='CODE128'?!!v.barcode:format==='EAN13'?/^\d{13}$/.test(v.barcode||'')&&eanCheckDigit(v.barcode.slice(0,12))===v.barcode.slice(-1):/^\d{8}$/.test(v.barcode||'')&&eanCheckDigit(v.barcode.slice(0,7))===v.barcode.slice(-1);const code=valid?v.barcode:generateUniqueBarcode(format,p.id,new Set([p.barcode,...variants.filter(x=>x.id!==v.id).map(x=>x.barcode)].filter(Boolean)));v.barcode=code;v.barcode_format=format;db.prepare('UPDATE products SET variants=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(JSON.stringify(variants),p.id);queueProduct(p.id);return code; }
     case 'labelHistory': return db.prepare('SELECT id,product_name,barcode,barcode_format,payload,created_at FROM label_prints ORDER BY id DESC LIMIT 30').all();
-    case 'cloudStatus': return {configured:!!(process.env.SUPABASE_URL&&process.env.SUPABASE_PUBLISHABLE_KEY),connected:!!cloudClient&&!!cloudUserId,error:cloudError,pending:db.prepare('SELECT COUNT(*) n FROM sync_queue').get().n};
+    case 'cloudStatus': return {configured:!!(process.env.SUPABASE_URL&&process.env.SUPABASE_PUBLISHABLE_KEY),online:networkOnline,connected:cloudConnected&&networkOnline===true,error:cloudError,pending:db.prepare('SELECT COUNT(*) n FROM sync_queue').get().n};
     case 'cloudSync': {
       if(cloudSyncRunning)throw Error('Une synchronisation est déjà en cours.');
       cloudSyncRunning=true;
       const sendProgress=progress=>{if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('pos:cloud-sync-progress',progress);};
-      return syncCloudProducts(sendProgress).then(result=>{cloudError='';return result}).catch(error=>{cloudError=error.message;throw error}).finally(()=>{cloudSyncRunning=false});
+      return syncCloudProducts(sendProgress).then(result=>{cloudError='';return result}).catch(error=>{handleCloudFailure(error);throw error}).finally(()=>{cloudSyncRunning=false});
     }
     case 'resetMonthlyData': {
       const archiveDir=path.join(app.getPath('userData'),'archives');
@@ -400,7 +443,7 @@ function createWindow(){Menu.setApplicationMenu(null);mainWindow=new BrowserWind
     setInterval(() => autoUpdater.checkForUpdates(), 4 * 60 * 60 * 1000);
   }
 }
-app.whenReady().then(async()=>{await initDb();createWindow();initCloud().catch(error=>{cloudError=error.message;console.error('Supabase connection:',error.message);});setInterval(()=>{if(cloudSyncRunning)return;const pending=db?.prepare('SELECT COUNT(*) n FROM sync_queue').get()?.n||0;if(pending>0||!cloudUserId)scheduleCloudSync();},60000);app.on('activate',()=>{if(!BrowserWindow.getAllWindows().length)createWindow();});}).catch(error=>{console.error('POS startup failed:',error);app.quit();});
+app.whenReady().then(async()=>{await initDb();createWindow();refreshNetworkStatus().catch(error=>console.error('Connection status check:',error.message));setInterval(()=>refreshNetworkStatus().catch(error=>console.error('Connection status check:',error.message)),10000);initCloud().catch(error=>{handleCloudFailure(error);console.error('Supabase connection:',error.message);});setInterval(()=>{if(cloudSyncRunning)return;const pending=db?.prepare('SELECT COUNT(*) n FROM sync_queue').get()?.n||0;if(pending>0||!cloudUserId)scheduleCloudSync();},60000);app.on('activate',()=>{if(!BrowserWindow.getAllWindows().length)createWindow();});}).catch(error=>{console.error('POS startup failed:',error);app.quit();});
 app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
 ipcMain.handle('pos:invoke',async(_e,channel,data)=>{
   try{

@@ -86,7 +86,16 @@ export default function CloudSyncPanel({ refresh, notify }) {
     try {
       const next = await call('cloudStatus');
       setStatus(next);
-      if (next.error) {
+      if (next.online === false && next.pending > 0) {
+        addNotification({
+          key: 'cloud-pending',
+          section: 'settings',
+          settingsTab: 'cloud',
+          type: 'warning',
+          title: 'Mode hors ligne',
+          message: `${next.pending} changement(s) sont enregistrés sur cet appareil et seront synchronisés au retour d’Internet.`
+        });
+      } else if (next.online !== false && next.error) {
         addNotification({
           key: `cloud-error:${next.error}`,
           section: 'settings',
@@ -120,7 +129,12 @@ export default function CloudSyncPanel({ refresh, notify }) {
 
   useEffect(() => {
     load();
-    return window.pos.onCloudSyncProgress?.(setProgress);
+    const offProgress = window.pos.onCloudSyncProgress?.(setProgress);
+    const offNetwork = window.pos.onNetworkStatus?.(() => load());
+    return () => {
+      offProgress?.();
+      offNetwork?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -154,13 +168,19 @@ export default function CloudSyncPanel({ refresh, notify }) {
       await load();
       refresh();
     } catch (error) {
-      setProgress(current => ({
-        ...current,
-        phase: 'error',
-        percent: progressPercent(current),
-        error: error.message
-      }));
-      notify(error.message);
+      if (status?.online === false || /ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|network error|failed to fetch|fetcherror/i.test(error.message)) {
+        setSyncOpen(false);
+        setProgress(null);
+        notify('Hors ligne : les données restent sur cet appareil et seront synchronisées au retour d’Internet.');
+      } else {
+        setProgress(current => ({
+          ...current,
+          phase: 'error',
+          percent: progressPercent(current),
+          error: error.message
+        }));
+        notify(error.message);
+      }
       await load();
     } finally {
       setBusy(false);
@@ -179,21 +199,25 @@ export default function CloudSyncPanel({ refresh, notify }) {
         </div>
         <div className={'cloudState ' + (status?.connected ? 'connected' : 'disconnected')}>
           {status?.connected ? <CheckCircle2 size={17} /> : <AlertTriangle size={17} />}
-          <span>{status?.connected ? 'Connecté' : 'En attente'}</span>
+          <span>{status?.connected ? 'Connecté' : status?.online === false ? 'Hors ligne' : status?.online === true ? 'En ligne · sync en attente' : 'En attente'}</span>
         </div>
       </div>
 
       <div className="cloudCard">
         <Cloud size={24} />
         <div>
-          <b>{status?.connected ? 'Cloud prêt' : 'Configuration Supabase nécessaire'}</b>
-          <p>{status?.error || 'Les changements hors ligne restent en attente jusqu’à la prochaine synchronisation.'}</p>
+          <b>{status?.connected ? 'Cloud prêt' : status?.online === false ? 'Mode hors ligne' : status?.configured ? 'Connexion Supabase en attente' : 'Configuration Supabase nécessaire'}</b>
+          <p>{status?.online === false
+            ? 'La caisse reste utilisable hors ligne. Les changements sont enregistrés sur cet appareil puis envoyés à Supabase dès que la connexion revient.'
+            : status?.error || (status?.configured
+              ? 'Internet est disponible. La synchronisation reprendra automatiquement.'
+              : 'Cette installation ne contient pas la configuration Supabase. Reconstruis l’installateur depuis le projet après avoir configuré .env.')}</p>
           <small>{status?.pending || 0} changement(s) en attente</small>
         </div>
       </div>
 
       <div className="actions cloudActions">
-        <button className="primary" disabled={busy || !status?.connected} onClick={sync}>
+        <button className="primary" disabled={busy || status?.online !== true || !status?.connected} onClick={sync}>
           <RefreshCw size={16} className={busy ? 'spin' : ''} />
           {busy ? 'Synchronisation…' : 'Synchroniser maintenant'}
         </button>
@@ -203,7 +227,7 @@ export default function CloudSyncPanel({ refresh, notify }) {
       </div>
 
       <p className="cloudHelp">
-        Pour activer le cloud, applique dans l’ordre les migrations du dossier <code>supabase/migrations</code> dans le SQL Editor, puis active les connexions anonymes dans Supabase Auth. La clé publishable reste dans le fichier local <code>.env</code> ; aucune clé service_role n’est utilisée.
+        Hors ligne, la caisse reste accessible et garde les modifications sur cet appareil. Supabase les reçoit automatiquement au retour d’Internet. Pour la configuration initiale, applique les migrations du dossier <code>supabase/migrations</code> dans SQL Editor et active les connexions anonymes dans Auth. Aucune clé service_role n’est utilisée.
       </p>
 
       {syncOpen && progress && (
