@@ -3,7 +3,6 @@ const path = require('node:path');
 const fs = require('node:fs');
 const https = require('node:https');
 const crypto = require('node:crypto');
-const { execFile } = require('node:child_process');
 const initSqlJs = require('sql.js');
 const { createClient } = require('@supabase/supabase-js');
 const { autoUpdater } = require('electron-updater');
@@ -266,46 +265,6 @@ function scheduleCloudSync(){
     finally{cloudSyncRunning=false;}
   },350);
 }
-function tsplText(value){return String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7E]/g,' ').replace(/["\\]/g,' ').replace(/\s+/g,' ').trim().slice(0,32);}
-function makeTsplLabel(options){
-  const width=Number(options.width),height=Number(options.height),gap=Number(options.gap)||0,copies=Number(options.copies)||1,dpi=Number(options.dpi)||203,scale=dpi/25.4,marginX=Number(options.marginX)||0,marginY=Number(options.marginY)||0,barcode=tsplText(options.barcode),format=normalizeBarcodeFormat(options.barcodeFormat);
-  if(!barcode||!Number.isFinite(width)||width<20||width>82||!Number.isFinite(height)||height<10||height>200||gap<0||gap>20||marginX<0||marginY<0||marginX*2>=width||marginY*2>=height||![203,300,600].includes(dpi)||!Number.isInteger(copies)||copies<1||copies>500)throw Error('Format d’étiquette ou code-barres invalide.');
-  if(format==='EAN13'&&(!/^\d{13}$/.test(barcode)||eanCheckDigit(barcode.slice(0,12))!==barcode.slice(-1))||format==='EAN8'&&(!/^\d{8}$/.test(barcode)||eanCheckDigit(barcode.slice(0,7))!==barcode.slice(-1)))throw Error('Le code ne correspond pas au format sélectionné.');
-  const lines=[];
-  const x=Math.round(marginX*scale),top=Math.round(marginY*scale),dotsH=Math.round((height-marginY*2)*scale),printableWidth=Math.max(1,Math.round((width-marginX*2)*scale));
-  if(options.template==='caballero'){
-    const price=tsplText(`${options.price} DA`),variant=tsplText(options.variantLabel);
-    const rows=[variant,price].filter(Boolean),maxLength=Math.max(1,...rows.map(text=>text.length));
-    const minBarcodeHeight=Math.min(24,Math.max(14,Math.floor(dotsH*.24)));
-    const scaleX=Math.floor(printableWidth/(maxLength*8));
-    const scaleY=rows.length?Math.floor((dotsH-minBarcodeHeight-4)/(rows.length*12)):4;
-    const textScale=Math.max(1,Math.min(2,scaleX,scaleY));
-    let y=top;
-    for(const text of rows){const textX=x+Math.max(0,Math.floor((printableWidth-text.length*8*textScale)/2));lines.push(`TEXT ${textX},${y},"1",0,${textScale},${textScale},"${text}"`);y+=12*textScale;}
-    const barcodeY=rows.length?y+2:top+Math.floor((dotsH-Math.floor(dotsH*.72))/2);
-    const barcodeHeight=rows.length?Math.max(minBarcodeHeight,dotsH-(barcodeY-top)):Math.floor(dotsH*.72);
-    const barcodeType=format==='EAN13'?'EAN13':format==='EAN8'?'EAN8':'128';
-    const modules=format==='EAN13'?95:format==='EAN8'?67:barcode.length*11+35,narrow=Math.max(1,Math.min(4,Math.floor(printableWidth/modules))),barcodeWidth=modules*narrow,barcodeX=x+Math.max(0,Math.floor((printableWidth-barcodeWidth)/2));
-    lines.push(`BARCODE ${barcodeX},${barcodeY},"${barcodeType}",${barcodeHeight},0,0,${narrow},${narrow*2},"${barcode}"`);
-  } else {
-    const barcodeHeight=Math.floor(dotsH*.78),barcodeY=top+Math.max(0,Math.round((dotsH-barcodeHeight)/2));
-    const barcodeType=format==='EAN13'?'EAN13':format==='EAN8'?'EAN8':'128';
-    const modules=format==='EAN13'?95:format==='EAN8'?67:barcode.length*11+35,narrow=Math.max(1,Math.min(4,Math.floor(printableWidth/modules))),barcodeWidth=modules*narrow,barcodeX=x+Math.max(0,Math.floor((printableWidth-barcodeWidth)/2));
-    lines.push(`BARCODE ${barcodeX},${barcodeY},"${barcodeType}",${barcodeHeight},0,0,${narrow},${narrow*2},"${barcode}"`);
-  }
-  return Buffer.from(`SIZE ${width} mm,${height} mm\r\nGAP ${gap} mm,0 mm\r\nDIRECTION 0\r\nCLS\r\n${lines.join('\r\n')}\r\nPRINT ${copies},1\r\n`, 'ascii');
-}
-function sendRawLabel(printer, bytes){
-  return new Promise((resolve,reject)=>{
-    const tempDir=fs.mkdtempSync(path.join(app.getPath('temp'),'atelier-label-'));
-    const dataFile=path.join(tempDir,'label.prn'),script=app.isPackaged?path.join(process.resourcesPath,'print-raw.ps1'):path.join(__dirname,'print-raw.ps1');
-    fs.writeFileSync(dataFile,bytes);
-    execFile('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,printer,dataFile],{windowsHide:true,timeout:30000,maxBuffer:1024*1024},(error,stdout,stderr)=>{
-      try{fs.rmSync(tempDir,{recursive:true,force:true});}catch{}
-      if(error)reject(Error(String(stderr||error.message).trim()));else resolve(true);
-    });
-  });
-}
 function api(channel, data={}) {
   const adminOnly=['saveSettings','users','saveUser','deleteUser','actions','backup','restore','cloudSync','resetMonthlyData'];
   const managerOnly=['saveProduct','deleteProduct','saveCategory','deleteCategory','stock','movements','cancelSale','import','ensureBarcode','ensureVariantBarcode'];
@@ -542,17 +501,10 @@ ipcMain.handle('pos:print-labels',async(_event,options)=>{
   if(!html||!Number.isInteger(+copies)||copies<1||copies>500)throw Error('Nombre de copies invalide.');
   const w=new BrowserWindow({show:false,webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true}});
   try{
-    let sent;
-    if(process.platform==='win32'&&printer){
-      const available=(await _event.sender.getPrintersAsync()).some(item=>item.name===printer);
-      if(!available)throw Error('Imprimante introuvable. Actualise la liste.');
-      sent=await sendRawLabel(printer,makeTsplLabel(options));
-    } else {
     await w.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));
     const settings={silent:!!printer,printBackground:true,copies:+copies,pageSize:{width:Math.round(+width*1000),height:Math.round((+height+(+gap||0))*1000)},margins:{marginType:'none'}};
     if(printer){const printers=await w.webContents.getPrintersAsync();if(!printers.some(p=>p.name===printer))throw Error('Imprimante introuvable. Actualisez la liste.');settings.deviceName=printer;}
-    sent=await new Promise((resolve,reject)=>w.webContents.print(settings,(success,reason)=>success?resolve(true):reject(Error(reason||'Impression échouée.'))));
-    }
+    const sent=await new Promise((resolve,reject)=>w.webContents.print(settings,(success,reason)=>success?resolve(true):reject(Error(reason||'Impression échouée.'))));
     if(options.productId){const lp=db.prepare('INSERT INTO label_prints(cloud_id,product_id,product_name,barcode,barcode_format,payload) VALUES(?,?,?,?,?,?)').run(crypto.randomUUID(),options.productId,options.productName||'Produit',options.barcode,normalizeBarcodeFormat(options.barcodeFormat),JSON.stringify(options));queueLabelPrint(lp.lastInsertRowid);db.persist();scheduleCloudSync();}
     return sent;
   }finally{if(!w.isDestroyed())w.close();}

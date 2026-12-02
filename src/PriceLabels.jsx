@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import JsBarcode from 'jsbarcode';
 import { Clock3, LoaderCircle, Package, Printer, RefreshCw, Tags } from 'lucide-react';
 import './PriceLabels.css';
@@ -11,6 +11,29 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '
 const safeFormat = value => ['EAN13','EAN8','CODE128'].includes(String(value).toUpperCase()) ? String(value).toUpperCase() : 'CODE128';
 const safeBarcodePosition = value => ['left','center','right'].includes(value) ? value : 'center';
 const barcodeWidthScale = value => safeBarcodePosition(value) === 'center' ? 1 : .9;
+const normalizeLayoutPositions = (positions, { width, height, marginX, marginY, barcodePosition }) => {
+  if (!positions || typeof positions !== 'object') return {};
+  const maxX = Math.max(0, +width - 2 * (+marginX || 0));
+  const maxY = Math.max(0, +height - 2 * (+marginY || 0));
+  const normalized = {};
+  for (const id of ['variant', 'price', 'barcode']) {
+    const position = positions[id];
+    if (!position || !Number.isFinite(+position.xMm) || !Number.isFinite(+position.yMm)) continue;
+    normalized[id] = {
+      xMm: Math.max(0, Math.min(maxX, +position.xMm)),
+      yMm: Math.max(0, Math.min(maxY, +position.yMm))
+    };
+    if (id === 'barcode') {
+      normalized[id].widthScale = Number.isFinite(+position.widthScale)
+        ? Math.max(.2, Math.min(1, +position.widthScale))
+        : barcodeWidthScale(barcodePosition);
+      normalized[id].heightMm = Number.isFinite(+position.heightMm)
+        ? Math.max(.5, Math.min(maxY, +position.heightMm))
+        : undefined;
+    }
+  }
+  return normalized;
+};
 const demoBarcode = format => { if(format==='CODE128')return 'TEST00000001';const base=format==='EAN13'?'200000000000':'2000000';let sum=0,weight=3;for(let i=base.length-1;i>=0;i--,weight=weight===3?1:3)sum+=Number(base[i])*weight;return base+String((10-sum%10)%10); };
 const labelLayout = ({ price, variantLabel, template, width, height, marginX, marginY }) => {
   const printableWidthMm = Math.max(1, +width - 2 * (+marginX || 0));
@@ -26,32 +49,114 @@ const labelLayout = ({ price, variantLabel, template, width, height, marginX, ma
   return { printableWidthMm, barcodeHeightMm, fontSizeMm };
 };
 const barcodeModules = (barcode, barcodeFormat) => barcodeFormat === 'EAN13' ? 95 : barcodeFormat === 'EAN8' ? 67 : barcode.length * 11 + 35;
-const htmlForLabel = ({ barcode, barcodeFormat, barcodePosition, template, price, variantLabel, width, height, gap, marginX, marginY }) => {
+const htmlForLabel = ({ barcode, barcodeFormat, barcodePosition, layoutPositions, interactive=false, template, price, variantLabel, width, height, gap, marginX, marginY }) => {
   const layout = labelLayout({ price, variantLabel, template, width, height, marginX, marginY });
-  const widthScale = barcodeWidthScale(barcodePosition);
+  const positions = normalizeLayoutPositions(layoutPositions, { width, height, marginX, marginY, barcodePosition });
+  const widthScale = positions.barcode?.widthScale ?? barcodeWidthScale(barcodePosition);
   const barcodeWidth = layout.printableWidthMm * widthScale * 96 / 25.4 / barcodeModules(barcode, barcodeFormat);
   const barcodeHeight = layout.barcodeHeightMm * 96 / 25.4;
   const position = safeBarcodePosition(barcodePosition);
   const justifyContent = ({ left: 'flex-start', center: 'center', right: 'flex-end' })[position];
+  const itemStyle = id => positions[id] ? `position:absolute;left:${positions[id].xMm}mm;top:${positions[id].yMm}mm;` : '';
+  const interactiveScript = interactive ? `<script>
+    (() => {
+      const area = document.querySelector('.labelContent');
+      const mm = 96 / 25.4;
+      let drag = null;
+      const items = () => Array.from(area.querySelectorAll('[data-move]'));
+      const metrics = () => {
+        const rect = area.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, width: area.clientWidth / mm, height: area.clientHeight / mm };
+      };
+      const measure = (item, bounds) => {
+        const rect = item.getBoundingClientRect();
+        return {
+          xMm: (rect.left - bounds.left) / mm,
+          yMm: (rect.top - bounds.top) / mm,
+          widthScale: item.dataset.move === 'barcode' ? rect.width / (bounds.width * mm) : undefined,
+          heightMm: item.dataset.move === 'barcode' ? rect.height / mm : undefined
+        };
+      };
+      const place = (item, position) => {
+        item.style.position = 'absolute';
+        item.style.left = position.xMm + 'mm';
+        item.style.top = position.yMm + 'mm';
+        item.style.margin = '0';
+        if (item.dataset.move === 'barcode') item.style.height = position.heightMm + 'mm';
+      };
+      document.addEventListener('pointerdown', event => {
+        const target = event.target.closest('[data-move]');
+        if (!target || !area.contains(target)) return;
+        event.preventDefault();
+        const bounds = metrics(), all = items(), positions = {};
+        for (const item of all) positions[item.dataset.move] = measure(item, bounds);
+        const barcode = all.find(item => item.dataset.move === 'barcode');
+        if (barcode && positions.barcode.widthScale > .9) {
+          const oldScale = positions.barcode.widthScale, nextScale = .9;
+          if (barcode.dataset.align === 'center') positions.barcode.xMm += bounds.width * (oldScale - nextScale) / 2;
+          else if (barcode.dataset.align === 'right') positions.barcode.xMm += bounds.width * (oldScale - nextScale);
+          positions.barcode.widthScale = nextScale;
+          barcode.style.width = '90%';
+          barcode.style.maxWidth = '90%';
+        }
+        for (const item of all) place(item, positions[item.dataset.move]);
+        const start = positions[target.dataset.move], rect = target.getBoundingClientRect();
+        drag = {
+          target, positions, bounds, startX: event.clientX, startY: event.clientY,
+          startPosition: { xMm: start.xMm, yMm: start.yMm },
+          widthMm: rect.width / mm, heightMm: rect.height / mm
+        };
+        target.setPointerCapture(event.pointerId);
+      });
+      document.addEventListener('pointermove', event => {
+        if (!drag) return;
+        const { target, positions, bounds, startX, startY, startPosition, widthMm, heightMm } = drag;
+        const position = positions[target.dataset.move];
+        position.xMm = Math.max(0, Math.min(bounds.width - widthMm, startPosition.xMm + (event.clientX - startX) / mm));
+        position.yMm = Math.max(0, Math.min(bounds.height - heightMm, startPosition.yMm + (event.clientY - startY) / mm));
+        place(target, position);
+      });
+      const finish = () => {
+        if (!drag) return;
+        window.parent.postMessage({ type: 'label-layout', positions: drag.positions }, '*');
+        drag = null;
+      };
+      document.addEventListener('pointerup', finish);
+      document.addEventListener('pointercancel', finish);
+    })();
+  </script>` : '';
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   JsBarcode(svg, barcode, { format: formats[barcodeFormat] || 'CODE128', displayValue: false, font: 'Arial', fontSize: 8, height: barcodeHeight, margin: 0, width: barcodeWidth, lineColor: '#111', background: '#fff' });
+  svg.setAttribute('data-move', 'barcode');
+  svg.setAttribute('data-align', position);
+  svg.setAttribute('style', `${itemStyle('barcode')}width:${widthScale * 100}%;height:${positions.barcode?.heightMm ?? '100%'}${positions.barcode?.heightMm ? 'mm' : ''};max-width:${widthScale * 100}%;`);
   const pageHeight = +height + (+gap || 0);
-  const details = template === 'caballero' ? `${variantLabel ? `<div class="variant">${escapeHtml(variantLabel)}</div>` : ''}<div class="price">${escapeHtml(money(price))}</div>` : '';
-  return `<!doctype html><html><meta charset="utf-8"><style>@page{size:${+width}mm ${pageHeight}mm;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:${+width}mm;height:${pageHeight}mm;background:#fff;color:#111;font-family:Arial,sans-serif}.label{width:${+width}mm;height:${+height}mm;padding:${+marginY}mm ${+marginX}mm;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:.5mm;overflow:hidden;text-align:center;font-weight:700}.name,.price,.variant{font-size:${layout.fontSizeMm}mm;line-height:1.1;max-width:100%;overflow:hidden;white-space:nowrap;flex:0 0 auto}.barcode{height:${layout.barcodeHeightMm}mm;max-width:100%;width:100%;display:flex;align-items:center;justify-content:${justifyContent};flex:0 0 auto}.label svg{display:block;width:${widthScale * 100}%;height:100%;max-width:${widthScale * 100}%}</style><body><main class="label">${details}<div class="barcode">${new XMLSerializer().serializeToString(svg)}</div></main></body></html>`;
+  const details = template === 'caballero' ? `${variantLabel ? `<div class="variant" data-move="variant" style="${itemStyle('variant')}">${escapeHtml(variantLabel)}</div>` : ''}<div class="price" data-move="price" style="${itemStyle('price')}">Prix : ${escapeHtml(money(price))}</div>` : '';
+  return `<!doctype html><html><meta charset="utf-8"><style>@page{size:${+width}mm ${pageHeight}mm;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:${+width}mm;height:${pageHeight}mm;background:#fff;color:#111;font-family:Arial,sans-serif}.label{position:relative;width:${+width}mm;height:${+height}mm;padding:${+marginY}mm ${+marginX}mm;overflow:hidden;text-align:center;font-weight:700}.labelContent{position:relative;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:.5mm}.name,.price,.variant{font-size:${layout.fontSizeMm}mm;line-height:1.1;max-width:100%;overflow:hidden;white-space:nowrap;flex:0 0 auto}.barcode{height:${layout.barcodeHeightMm}mm;max-width:100%;width:100%;display:flex;align-items:center;justify-content:${justifyContent};flex:0 0 auto}.label svg{display:block;height:100%}.label [data-move]{cursor:grab;touch-action:none;user-select:none}.label [data-move]:hover{outline:1px dashed #328bd6}.label [data-move]:active{cursor:grabbing}@media print{.label [data-move]{cursor:default;user-select:auto}.label [data-move]:hover{outline:0}}</style><body><main class="label"><div class="labelContent">${details}<div class="barcode">${new XMLSerializer().serializeToString(svg)}</div></div></main>${interactiveScript}</body></html>`;
 };
 const readCall = async (action, data) => { const result = await window.pos.invoke(action, data); if (!result.ok) throw Error(result.error); return result.data; };
 
 export default function PriceLabels({ notify, initialProductId }) {
   const [products,setProducts]=useState([]),[history,setHistory]=useState([]),[printers,setPrinters]=useState([]);
   const [productId,setProductId]=useState(''),[variantId,setVariantId]=useState(''),[barcodeFormat,setBarcodeFormat]=useState('CODE128'),[barcode,setBarcode]=useState('');
-  const [template,setTemplate]=useState('caballero'),[barcodePosition,setBarcodePosition]=useState('center'),[copies,setCopies]=useState(1),[width,setWidth]=useState(30),[height,setHeight]=useState(15),[gap,setGap]=useState(2),[marginX,setMarginX]=useState(1),[marginY,setMarginY]=useState(1),[dpi,setDpi]=useState(203),[printer,setPrinter]=useState('');
-  const [busy,setBusy]=useState(false),[barcodeError,setBarcodeError]=useState(''),[barcodeLoading,setBarcodeLoading]=useState(false),[previewHtml,setPreviewHtml]=useState('');
+  const [template,setTemplate]=useState('caballero'),[barcodePosition,setBarcodePosition]=useState('center'),[copies,setCopies]=useState(1),[width,setWidth]=useState(30),[height,setHeight]=useState(15),[gap,setGap]=useState(2),[marginX,setMarginX]=useState(1),[marginY,setMarginY]=useState(1),[printer,setPrinter]=useState('');
+  const [busy,setBusy]=useState(false),[barcodeError,setBarcodeError]=useState(''),[barcodeLoading,setBarcodeLoading]=useState(false),[previewHtml,setPreviewHtml]=useState(''),[layoutPositions,setLayoutPositions]=useState({});
+  const previewFrameRef=useRef(null);
   const product=products.find(p=>String(p.id)===productId),variants=readVariants(product?.variants),variant=variants.find(v=>String(v.id)===variantId);
   const price=variant?.price??product?.price??0;
   const variantLabel=variant?[variant.size,variant.color].filter(Boolean).join(' / '):'';
   const code=barcode||(!product?demoBarcode(barcodeFormat):'');
   const previewWidth=+width||30,previewHeight=+height||15,previewGap=+gap||0;
   const previewScale=Math.min(8,440/previewWidth,300/previewHeight);
+
+  useEffect(()=>{
+    const handleLayoutMessage=event=>{
+      if(event.source!==previewFrameRef.current?.contentWindow||event.data?.type!=='label-layout')return;
+      setLayoutPositions(normalizeLayoutPositions(event.data.positions,{width,height,marginX,marginY,barcodePosition}));
+    };
+    window.addEventListener('message',handleLayoutMessage);
+    return()=>window.removeEventListener('message',handleLayoutMessage);
+  },[width,height,marginX,marginY,barcodePosition]);
 
   useEffect(()=>{
     let live=true;
@@ -84,13 +189,13 @@ export default function PriceLabels({ notify, initialProductId }) {
   useEffect(()=>{
     if(!code){setPreviewHtml('');return;}
     try{
-      setPreviewHtml(htmlForLabel({barcode:code,barcodeFormat,barcodePosition,template,price,variantLabel,width,height,gap,marginX,marginY}));
+      setPreviewHtml(htmlForLabel({barcode:code,barcodeFormat,barcodePosition,layoutPositions,interactive:true,template,price,variantLabel,width,height,gap,marginX,marginY}));
       setBarcodeError('');
     }catch(error){
       setPreviewHtml('');
       setBarcodeError(error.message||'Code invalide pour ce format.');
     }
-  },[code,barcodeFormat,barcodePosition,price,variantLabel,template,width,height,gap,marginX,marginY]);
+  },[code,barcodeFormat,barcodePosition,layoutPositions,price,variantLabel,template,width,height,gap,marginX,marginY]);
 
   async function refreshPrinters(){try{const list=await window.pos.printers();setPrinters(list);const selected=list.find(p=>p.isDefault)||list[0];setPrinter(selected?.name||'');}catch(error){notify(error.message);}}
   function chooseProduct(id){const item=products.find(p=>String(p.id)===String(id));const first=readVariants(item?.variants)[0];setProductId(item?String(item.id):'');setVariantId(first?.id||'');setBarcode(first?.barcode||item?.barcode||'');setBarcodeFormat(safeFormat(first?.barcode_format||item?.barcode_format));}
@@ -100,7 +205,6 @@ export default function PriceLabels({ notify, initialProductId }) {
   async function printPayload(payload, isTest=false){
     if(!payload.barcode)return notify('Le produit ne possède pas de code-barres.');
     if(+payload.width<20||+payload.width>82||+payload.height<10||+payload.height>200||+payload.gap<0||+payload.marginX<0||+payload.marginY<0||+payload.marginX*2>=+payload.width||+payload.marginY*2>=+payload.height)return notify('Vérifie les dimensions et les marges.');
-    if(![203,300,600].includes(+payload.dpi))return notify('Résolution invalide.');
     if(!isTest&&(!Number.isFinite(+payload.price)||+payload.price<0))return notify('Le prix est invalide.');
     setBusy(true);try{payload.html=payload.html||htmlForLabel(payload);await window.pos.printLabels(payload);const list=await readCall('labelHistory');setHistory(list);notify(isTest?'Étiquette de test envoyée.':'Étiquette envoyée à l’imprimante.');}catch(error){notify(error.message||'Impossible d’imprimer.');}finally{setBusy(false);}
   }
@@ -108,7 +212,7 @@ export default function PriceLabels({ notify, initialProductId }) {
     if(!product&&!test)return notify('Choisis un produit.');
     let savedCode=barcode;
     if(!test&&product){try{savedCode=variant?await readCall('ensureVariantBarcode',{productId:product.id,variantId:variant.id,format:barcodeFormat}):await readCall('ensureBarcode',{id:product.id,format:barcodeFormat});setBarcode(savedCode);}catch(error){return notify(error.message);}}
-  const payload={productId:test?null:product?.id,productName:test?'TEST IMPRESSION':product?.name||'Produit',barcode:test?demoBarcode(barcodeFormat):savedCode,barcodeFormat,barcodePosition,template,price:test?0:price,brand:'CABALLERO',variantLabel:test?'':variantLabel,copies:test?1:+copies,width:+width,height:+height,gap:+gap,marginX:+marginX,marginY:+marginY,dpi:+dpi,printer};
+  const payload={productId:test?null:product?.id,productName:test?'TEST IMPRESSION':product?.name||'Produit',barcode:test?demoBarcode(barcodeFormat):savedCode,barcodeFormat,barcodePosition,layoutPositions,template,price:test?0:price,brand:'CABALLERO',variantLabel:test?'':variantLabel,copies:test?1:+copies,width:+width,height:+height,gap:+gap,marginX:+marginX,marginY:+marginY,printer};
     try{payload.html=htmlForLabel(payload);}catch(error){return notify(error.message||'Code-barres invalide.');}
     await printPayload(payload,test);
   }
@@ -121,23 +225,24 @@ export default function PriceLabels({ notify, initialProductId }) {
         <h2>PRODUIT ET CODE-BARRES</h2>
         <label>PRODUIT<select value={productId} onChange={event=>chooseProduct(event.target.value)}><option value="">Choisir un produit</option>{products.map(item=><option key={item.id} value={item.id}>{item.name} — {money(item.price)}{readVariants(item.variants).length?` — ${readVariants(item.variants).length} variantes`:''}</option>)}</select></label>
         {variants.length>0&&<label>TAILLE / COULEUR<select value={variantId} onChange={event=>chooseVariant(event.target.value)}>{variants.map(item=><option key={item.id} value={item.id}>{[item.size,item.color].filter(Boolean).join(' / ')} — stock {item.stock}</option>)}</select></label>}
-        <div className="labelFields three"><label>FORMAT DU CODE<select value={barcodeFormat} onChange={event=>changeFormat(event.target.value)}><option value="CODE128">Code 128</option><option value="EAN13">EAN-13</option><option value="EAN8">EAN-8</option></select></label><label>POSITION DU CODE<select value={barcodePosition} onChange={event=>setBarcodePosition(event.target.value)}><option value="left">À gauche</option><option value="center">Au centre</option><option value="right">À droite</option></select></label><label>STYLE DE L’ÉTIQUETTE<select value={template} onChange={event=>setTemplate(event.target.value)}><option value="caballero">Taille / couleur + prix + code</option><option value="barcode">Code-barres seul</option></select></label></div>
+        <div className="labelFields three"><label>FORMAT DU CODE<select value={barcodeFormat} onChange={event=>changeFormat(event.target.value)}><option value="CODE128">Code 128</option><option value="EAN13">EAN-13</option><option value="EAN8">EAN-8</option></select></label><label>POSITION DU CODE<select value={barcodePosition} onChange={event=>{setBarcodePosition(event.target.value);setLayoutPositions({});}}><option value="left">À gauche</option><option value="center">Au centre</option><option value="right">À droite</option></select></label><label>STYLE DE L’ÉTIQUETTE<select value={template} onChange={event=>setTemplate(event.target.value)}><option value="caballero">Taille / couleur + prix + code</option><option value="barcode">Code-barres seul</option></select></label></div>
         <div className="labelCodeValue"><span>CODE ASSOCIÉ AU PRODUIT</span><b>{barcode||(barcodeLoading?'Génération du code-barres…':'Généré à l’impression')}</b></div>
         <h2>FORMAT ET IMPRESSION</h2>
         <div className="labelFields three dims"><label>LARGEUR (MM)<input type="number" min="20" max="82" step="0.1" value={width} onChange={e=>setWidth(e.target.value)}/></label><label>HAUTEUR (MM)<input type="number" min="10" max="200" step="0.1" value={height} onChange={e=>setHeight(e.target.value)}/></label><label>ÉCART (MM)<input type="number" min="0" max="20" step="0.1" value={gap} onChange={e=>setGap(e.target.value)}/></label></div>
-        <div className="labelFields three dims"><label>MARGE GAUCHE/DROITE (MM)<input type="number" min="0" max="20" step="0.1" value={marginX} onChange={e=>setMarginX(e.target.value)}/></label><label>MARGE HAUT/BAS (MM)<input type="number" min="0" max="20" step="0.1" value={marginY} onChange={e=>setMarginY(e.target.value)}/></label><label>RÉSOLUTION (DPI)<select value={dpi} onChange={e=>setDpi(e.target.value)}><option value="203">203 DPI — RP80VI</option><option value="300">300 DPI</option><option value="600">600 DPI</option></select></label></div>
+        <div className="labelFields two dims"><label>MARGE GAUCHE/DROITE (MM)<input type="number" min="0" max="20" step="0.1" value={marginX} onChange={e=>setMarginX(e.target.value)}/></label><label>MARGE HAUT/BAS (MM)<input type="number" min="0" max="20" step="0.1" value={marginY} onChange={e=>setMarginY(e.target.value)}/></label></div>
         <div className="labelFields two"><label>NOMBRE D’ÉTIQUETTES<input type="number" min="1" max="500" step="1" value={copies} onChange={e=>setCopies(e.target.value)}/><small>Le nombre imprimé est envoyé à l’imprimante.</small></label><label>IMPRIMANTE<div className="printerSelect"><select value={printer} onChange={e=>setPrinter(e.target.value)}><option value="">Boîte de dialogue Windows</option>{printers.map(item=><option key={item.name} value={item.name}>{item.name}{item.isDefault?' (par défaut)':''}</option>)}</select><button title="Actualiser les imprimantes" onClick={refreshPrinters}><RefreshCw size={15}/></button></div><small>RP80VI : mode étiquettes / TSPL requis.</small></label></div>
       </section>
       <section className="labelPreviewPanel">
         <h2>APERÇU AVANT IMPRESSION</h2>
         <div className="labelPreviewCanvas">
           <div className="labelRealPreview" style={{width:`${previewWidth*previewScale}px`,height:`${previewHeight*previewScale}px`}}>
-            {previewHtml&&<iframe title="Aperçu réel de l’étiquette" srcDoc={previewHtml} sandbox="" scrolling="no" style={{width:`${previewWidth*96/25.4}px`,height:`${(previewHeight+previewGap)*96/25.4}px`,transform:`scale(${previewScale/(96/25.4)})`}}/>}
+            {previewHtml&&<iframe ref={previewFrameRef} title="Aperçu réel de l’étiquette" srcDoc={previewHtml} sandbox="allow-scripts" scrolling="no" style={{width:`${previewWidth*96/25.4}px`,height:`${(previewHeight+previewGap)*96/25.4}px`,transform:`scale(${previewScale/(96/25.4)})`}}/>}
           </div>
           {!product&&<div className="labelEmpty"><Package size={25}/>Sélectionne un produit pour l’aperçu complet.</div>}
         </div>
+        <p className="labelEditorHint">Glisse la variante, le prix ou le code-barres sur l’étiquette. L’impression reprend ce placement.</p>
         {barcodeError&&<p className="labelError">{barcodeError}</p>}
-        <div className="labelDimensions">{width} × {height} MM · {formatName(barcodeFormat)} · {dpi} DPI · {copies} COPIE{+copies>1?'S':''}</div>
+        <div className="labelDimensions">{width} × {height} MM · {formatName(barcodeFormat)} · {copies} COPIE{+copies>1?'S':''}</div>
         <button className="labelPrintButton" disabled={busy||barcodeLoading||!product} onClick={()=>printLabels(false)}>{busy?<><LoaderCircle className="spin" size={17}/> IMPRESSION…</>:<><Printer size={17}/> IMPRIMER</>}</button>
         <button className="labelTestButton" disabled={busy} onClick={()=>printLabels(true)}>TEST IMPRESSION</button>
       </section>
