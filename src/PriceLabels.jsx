@@ -129,10 +129,12 @@ const htmlForLabel = ({ barcode, barcodeFormat, barcodePosition, layoutPositions
     })();
   </script>` : '';
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  JsBarcode(svg, barcode, { format: formats[barcodeFormat] || 'CODE128', displayValue: false, font: 'Arial', fontSize: 8, height: barcodeHeight, margin: 0, width: barcodeWidth, lineColor: '#111', background: '#fff' });
+  // Keep the bars sharply defined when Chromium rasterizes the label for a thermal printer.
+  // Small fractional module widths can otherwise be blurred by SVG antialiasing.
+  JsBarcode(svg, barcode, { format: formats[barcodeFormat] || 'CODE128', displayValue: false, font: 'Arial', fontSize: 8, height: barcodeHeight, margin: 0, width: barcodeWidth, lineColor: '#000', background: '#fff' });
   svg.setAttribute('data-move', 'barcode');
   svg.setAttribute('data-align', position);
-  svg.setAttribute('style', `${itemStyle('barcode')}width:${widthScale * 100}%;height:${positions.barcode?.heightMm ?? '100%'}${positions.barcode?.heightMm ? 'mm' : ''};max-width:${widthScale * 100}%;`);
+  svg.setAttribute('style', `${itemStyle('barcode')}width:${widthScale * 100}%;height:${positions.barcode?.heightMm ?? '100%'}${positions.barcode?.heightMm ? 'mm' : ''};max-width:${widthScale * 100}%;shape-rendering:crispEdges;`);
   const pageHeight = +height + (+gap || 0);
   const details = template === 'caballero' ? `${variantLabel ? `<div class="variant" data-move="variant" style="${itemStyle('variant')}">${escapeHtml(variantLabel)}</div>` : ''}<div class="price" data-move="price" style="${itemStyle('price')}">Prix : ${escapeHtml(money(price))}</div>` : '';
   return `<!doctype html><html><meta charset="utf-8"><style>@page{size:${+width}mm ${pageHeight}mm;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:${+width}mm;height:${pageHeight}mm;background:#fff;color:#111;font-family:Arial,sans-serif}.label{position:relative;width:${+width}mm;height:${+height}mm;padding:${+marginY}mm ${+marginX}mm;overflow:hidden;text-align:center;font-weight:700}.labelContent{position:relative;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:.5mm}.name,.price,.variant{font-size:${layout.fontSizeMm}mm;line-height:1.1;max-width:100%;overflow:hidden;white-space:nowrap;flex:0 0 auto}.barcode{height:${layout.barcodeHeightMm}mm;max-width:100%;width:100%;display:flex;align-items:center;justify-content:${justifyContent};flex:0 0 auto}.label svg{display:block;height:100%}.label [data-move]{cursor:grab;touch-action:none;user-select:none}.label [data-move]:hover{outline:1px dashed #328bd6}.label [data-move]:active{cursor:grabbing}@media print{.label [data-move]{cursor:default;user-select:auto}.label [data-move]:hover{outline:0}}</style><body><main class="label"><div class="labelContent">${details}<div class="barcode">${new XMLSerializer().serializeToString(svg)}</div></div></main>${interactiveScript}</body></html>`;
@@ -142,7 +144,7 @@ const readCall = async (action, data) => { const result = await window.pos.invok
 export default function PriceLabels({ notify, initialProductId }) {
   const [products,setProducts]=useState([]),[history,setHistory]=useState([]),[printers,setPrinters]=useState([]);
   const [productId,setProductId]=useState(''),[variantId,setVariantId]=useState(''),[barcodeFormat,setBarcodeFormat]=useState('CODE128'),[barcode,setBarcode]=useState('');
-  const [template,setTemplate]=useState('caballero'),[barcodePosition,setBarcodePosition]=useState('center'),[copies,setCopies]=useState(1),[width,setWidth]=useState(30),[height,setHeight]=useState(15),[gap,setGap]=useState(2),[marginX,setMarginX]=useState(1),[marginY,setMarginY]=useState(1),[fontSizeMm,setFontSizeMm]=useState(2.5),[barcodeMaxHeightMm,setBarcodeMaxHeightMm]=useState(10),[printer,setPrinter]=useState('');
+  const [template,setTemplate]=useState('caballero'),[barcodePosition,setBarcodePosition]=useState('center'),[copies,setCopies]=useState(1),[width,setWidth]=useState(40),[height,setHeight]=useState(20),[gap,setGap]=useState(2),[marginX,setMarginX]=useState(1),[marginY,setMarginY]=useState(1),[fontSizeMm,setFontSizeMm]=useState(4),[barcodeMaxHeightMm,setBarcodeMaxHeightMm]=useState(10),[printer,setPrinter]=useState('');
   const [busy,setBusy]=useState(false),[barcodeError,setBarcodeError]=useState(''),[barcodeLoading,setBarcodeLoading]=useState(false),[previewHtml,setPreviewHtml]=useState(''),[layoutPositions,setLayoutPositions]=useState({});
   const previewFrameRef=useRef(null);
   const product=products.find(p=>String(p.id)===productId),variants=readVariants(product?.variants),variant=variants.find(v=>String(v.id)===variantId);
