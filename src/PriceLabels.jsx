@@ -56,7 +56,9 @@ const htmlForLabel = ({ barcode, barcodeFormat, barcodePosition, layoutPositions
   const layout = labelLayout({ price, variantLabel, template, width, height, marginX, marginY, fontSizeMm, barcodeMaxHeightMm });
   const positions = normalizeLayoutPositions(layoutPositions, { width, height, marginX, marginY, barcodePosition });
   const widthScale = positions.barcode?.widthScale ?? barcodeWidthScale(barcodePosition);
-  const barcodeWidth = layout.printableWidthMm * widthScale * 96 / 25.4 / barcodeModules(barcode, barcodeFormat);
+  // Code 128 and EAN codes need a clear quiet zone before and after the bars.
+  // Reserve ten modules on each side so scanners can reliably find the start/end.
+  const barcodeWidth = layout.printableWidthMm * widthScale * 96 / 25.4 / (barcodeModules(barcode, barcodeFormat) + 20);
   const barcodeHeight = layout.barcodeHeightMm * 96 / 25.4;
   const position = safeBarcodePosition(barcodePosition);
   const justifyContent = ({ left: 'flex-start', center: 'center', right: 'flex-end' })[position];
@@ -131,7 +133,7 @@ const htmlForLabel = ({ barcode, barcodeFormat, barcodePosition, layoutPositions
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   // Keep the bars sharply defined when Chromium rasterizes the label for a thermal printer.
   // Small fractional module widths can otherwise be blurred by SVG antialiasing.
-  JsBarcode(svg, barcode, { format: formats[barcodeFormat] || 'CODE128', displayValue: false, font: 'Arial', fontSize: 8, height: barcodeHeight, margin: 0, width: barcodeWidth, lineColor: '#000', background: '#fff' });
+  JsBarcode(svg, barcode, { format: formats[barcodeFormat] || 'CODE128', displayValue: false, font: 'Arial', fontSize: 8, height: barcodeHeight, margin: 0, marginLeft: barcodeWidth * 10, marginRight: barcodeWidth * 10, width: barcodeWidth, lineColor: '#000', background: '#fff' });
   svg.setAttribute('data-move', 'barcode');
   svg.setAttribute('data-align', position);
   svg.setAttribute('style', `${itemStyle('barcode')}width:${widthScale * 100}%;height:${positions.barcode?.heightMm ?? '100%'}${positions.barcode?.heightMm ? 'mm' : ''};max-width:${widthScale * 100}%;shape-rendering:crispEdges;`);
