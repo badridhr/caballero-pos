@@ -34,7 +34,33 @@ function makeDb(SQL, bytes) {
       run(...params) { raw.run(sql,params); const changes=raw.getRowsModified(); const row=raw.exec('SELECT last_insert_rowid() AS id'); return {lastInsertRowid:row[0]?.values[0][0]||0,changes}; }
     }; },
     transaction(fn) { return (...args) => { raw.run('BEGIN'); try { const r=fn(...args); raw.run('COMMIT'); return r; } catch(e) { raw.run('ROLLBACK'); throw e; } }; },
-    persist() { fs.writeFileSync(dbFile, Buffer.from(raw.export())); },
+    persist() {
+      const bytes = Buffer.from(raw.export());
+      const backupFile = `${dbFile}.bak`;
+      const backupTemp = `${backupFile}.${process.pid}.tmp`;
+      const tempFile = `${dbFile}.${process.pid}.tmp`;
+      let fd;
+      try {
+        if (fs.existsSync(dbFile)) {
+          fs.copyFileSync(dbFile, backupTemp);
+          const backupFd = fs.openSync(backupTemp, 'r+');
+          try { fs.fsyncSync(backupFd); } finally { fs.closeSync(backupFd); }
+          fs.renameSync(backupTemp, backupFile);
+        }
+        fd = fs.openSync(tempFile, 'w');
+        fs.writeFileSync(fd, bytes);
+        fs.fsyncSync(fd);
+        fs.closeSync(fd);
+        fd = undefined;
+        fs.renameSync(tempFile, dbFile);
+      } catch (error) {
+        if (fd !== undefined) fs.closeSync(fd);
+        for (const file of [tempFile, backupTemp]) {
+          try { fs.rmSync(file, { force: true }); } catch {}
+        }
+        throw error;
+      }
+    },
     close() { raw.close(); }
   };
 }
@@ -42,7 +68,29 @@ async function initDb() {
   const SQL = await initSqlJs({locateFile: file => path.join(__dirname,'../node_modules/sql.js/dist',file)});
   fs.mkdirSync(app.getPath('userData'),{recursive:true});
   dbFile = path.join(app.getPath('userData'), 'atelier-pos.sqlite');
-  db = makeDb(SQL, fs.existsSync(dbFile)?new Uint8Array(fs.readFileSync(dbFile)):undefined);
+  const backupFile = `${dbFile}.bak`;
+  let databaseBytes;
+  const hasDatabaseFiles = [dbFile, backupFile].some(file => fs.existsSync(file));
+  for (const candidate of [dbFile, backupFile]) {
+    if (!fs.existsSync(candidate)) continue;
+    try {
+      const bytes = new Uint8Array(fs.readFileSync(candidate));
+      const check = new SQL.Database(bytes);
+      check.close();
+      databaseBytes = bytes;
+      if (candidate === backupFile) fs.copyFileSync(backupFile, dbFile);
+      break;
+    } catch (error) {
+      console.error(`Database recovery check failed for ${candidate}:`, error.message);
+      if (candidate === dbFile) {
+        try { fs.renameSync(dbFile, `${dbFile}.corrupt-${Date.now()}`); } catch {}
+      }
+    }
+  }
+  if (hasDatabaseFiles && !databaseBytes) {
+    throw new Error(`The local database and its recovery backup are both unreadable in ${app.getPath('userData')}.`);
+  }
+  db = makeDb(SQL, databaseBytes);
   db.pragma('foreign_keys = ON');
   db.exec(`CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, cloud_id TEXT UNIQUE, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, name TEXT NOT NULL, sku TEXT UNIQUE, barcode TEXT UNIQUE, barcode_format TEXT DEFAULT 'CODE128', category TEXT DEFAULT 'General', cost REAL DEFAULT 0, price REAL NOT NULL, stock INTEGER DEFAULT 0, min_stock INTEGER DEFAULT 0, brand TEXT DEFAULT '', description TEXT DEFAULT '', image TEXT DEFAULT '', variants TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
   CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY, receipt TEXT UNIQUE, created_at TEXT DEFAULT CURRENT_TIMESTAMP, subtotal REAL, discount REAL, tax REAL, total REAL, payment TEXT, received REAL, change_due REAL, status TEXT DEFAULT 'completed');
@@ -404,12 +452,21 @@ function createWindow(){Menu.setApplicationMenu(null);mainWindow=new BrowserWind
 }
 app.whenReady().then(async()=>{await initDb();createWindow();refreshNetworkStatus().catch(error=>console.error('Connection status check:',error.message));setInterval(()=>refreshNetworkStatus().catch(error=>console.error('Connection status check:',error.message)),10000);initCloud().catch(error=>{handleCloudFailure(error);console.error('Supabase connection:',error.message);});setInterval(()=>{if(cloudSyncRunning)return;const pending=db?.prepare('SELECT COUNT(*) n FROM sync_queue').get()?.n||0;if(pending>0||!cloudUserId)scheduleCloudSync();},60000);app.on('activate',()=>{if(!BrowserWindow.getAllWindows().length)createWindow();});}).catch(error=>{console.error('POS startup failed:',error);app.quit();});
 app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
+app.on('before-quit',()=>{
+  try { db?.persist(); }
+  catch (error) { console.error('Final local database save failed:', error); }
+});
+app.on('will-quit',()=>{
+  try { db?.close(); }
+  catch (error) { console.error('Local database close failed:', error); }
+});
+const mutatingChannels = new Set(['saveProduct','deleteProduct','saveCategory','deleteCategory','stock','checkout','cancelSale','saveSettings','saveUser','deleteUser','import','ensureBarcode','ensureVariantBarcode','login','resetMonthlyData','cloudSync']);
 ipcMain.handle('pos:invoke',async(_e,channel,data)=>{
   try{
     if(channel==='logout'){activeUser=null;return {ok:true,data:true}}
     if(channel==='setTitleBarTheme'){mainWindow?.setTitleBarOverlay?.({color:data?.dark?'#0a0a0c':'#ffffff',symbolColor:data?.dark?'#fafafa':'#09090b',height:34});return {ok:true,data:true}}
     const result=await api(channel,data);
-    db.persist();
+    if(mutatingChannels.has(channel))db.persist();
     if(['saveProduct','deleteProduct','saveCategory','deleteCategory','stock','checkout','cancelSale','saveSettings','ensureBarcode','ensureVariantBarcode','import','login','saveUser','resetMonthlyData'].includes(channel))scheduleCloudSync();
 
     if(channel==='stock'){
