@@ -559,7 +559,9 @@ ipcMain.handle('pos:print-labels',async(_event,options)=>{
   const w=new BrowserWindow({show:false,webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true}});
   try{
     await w.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));
-    const settings={silent:!!printer,printBackground:true,copies:+copies,pageSize:{width:Math.round(+width*1000),height:Math.round((+height+(+gap||0))*1000)},margins:{marginType:'none'}};
+    // The print page is the sticker itself. The physical printer's gap sensor
+    // advances over the liner gap; adding it here can create one blank page per copy.
+    const settings={silent:!!printer,printBackground:true,copies:+copies,pageSize:{width:Math.round(+width*1000),height:Math.round(+height*1000)},margins:{marginType:'none'}};
     if(printer){const printers=await w.webContents.getPrintersAsync();if(!printers.some(p=>p.name===printer))throw Error('Imprimante introuvable. Actualisez la liste.');settings.deviceName=printer;}
     const sent=await new Promise((resolve,reject)=>w.webContents.print(settings,(success,reason)=>success?resolve(true):reject(Error(reason||'Impression échouée.'))));
     if(options.productId){const lp=db.prepare('INSERT INTO label_prints(cloud_id,product_id,product_name,barcode,barcode_format,payload) VALUES(?,?,?,?,?,?)').run(crypto.randomUUID(),options.productId,options.productName||'Produit',options.barcode,normalizeBarcodeFormat(options.barcodeFormat),JSON.stringify(options));queueLabelPrint(lp.lastInsertRowid);db.persist();scheduleCloudSync();}
