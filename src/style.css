@@ -190,7 +190,7 @@ html, body {
   .variantRow {
     grid-template-columns: 1fr 1fr;
   }
-  .variantRow input:nth-child(3) { grid-column: span 2; }
+  .variantRow .variantBarcodeField { grid-column: span 2; }
 }
 
 /* ============================================================

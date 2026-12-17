@@ -2165,6 +2165,20 @@ a { color: var(--ds-text); text-decoration: none; }
   padding-top: 14px;
 }
 
+.app .productDraftNotice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 11px;
+  border: 1px solid rgba(16, 185, 129, .22);
+  border-radius: var(--ds-radius-sm);
+  background: rgba(16, 185, 129, .07);
+  color: var(--ds-text-muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.app .productDraftNotice svg { flex: 0 0 auto; color: var(--ds-accent); }
+
 .app .variantHeading {
   display: flex;
   align-items: center;
@@ -2196,6 +2210,9 @@ a { color: var(--ds-text); text-decoration: none; }
 }
 
 .app .variantRow input { min-width: 0; }
+.app .variantBarcodeField { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.app .variantBarcodeField input { flex: 1; width: 100%; min-width: 0; }
+.app .variantBarcodeField .smallbtn { flex: 0 0 auto; height: 40px; padding: 0 8px; gap: 5px; white-space: nowrap; font-size: 10px; }
 
 .app .variantPicker { display: grid; gap: 10px; width: 100%; min-width: 0; }
 .app .variantPicker > p { margin: 0 0 5px; color: var(--ds-text-muted); font-size: 12px; }
