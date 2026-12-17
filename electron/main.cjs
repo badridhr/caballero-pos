@@ -16,7 +16,8 @@ require('dotenv').config({ path: runtimeEnvPath });
 autoUpdater.logger = electronLog;
 autoUpdater.logger.transports.file.level = 'info';
 autoUpdater.autoDownload = true;
-autoUpdater.autoInstallOnAppQuit = true;
+// Download releases in the background, but only install after an explicit user action.
+autoUpdater.autoInstallOnAppQuit = false;
 
 let db, dbFile, activeUser = null, mainWindow = null, cloudClient = null, cloudUserId = null, cloudConnected = false, cloudError = '', cloudSyncTimer = null, cloudSyncRunning = false, networkOnline = null, networkCheckRunning = false;
 const ticketWindows = new Set();
@@ -527,6 +528,18 @@ ipcMain.handle('pos:restore',async()=>{
     if(activeUser?.role!=='Administrateur')throw Error('Administrator only.');
     const {filePaths}=await dialog.showOpenDialog({properties:['openFile'],filters:[{name:'SQLite',extensions:['sqlite','db']}]});
     if(!filePaths[0])return false;
+    const SQL=await initSqlJs({locateFile:file=>path.join(__dirname,'../node_modules/sql.js/dist',file)});
+    let candidate;
+    try{
+      candidate=new SQL.Database(new Uint8Array(fs.readFileSync(filePaths[0])));
+      const integrity=candidate.exec('PRAGMA quick_check');
+      const integrityResult=integrity[0]?.values?.[0]?.[0];
+      if(integrityResult!=='ok')throw Error('Le fichier de sauvegarde est endommagé ou incomplet.');
+      const tables=candidate.exec("SELECT name FROM sqlite_master WHERE type='table'")[0]?.values?.flat()||[];
+      if(!['products','sales','settings'].every(table=>tables.includes(table)))throw Error('Ce fichier ne contient pas une sauvegarde CABALLERO valide.');
+    }finally{
+      candidate?.close();
+    }
     db.close();fs.copyFileSync(filePaths[0],dbFile);await initDb();return true;
   }catch(error){
     sendAppNotification({key:`restore-error:${error.message}`,section:'settings',settingsTab:'backup',type:'error',title:'Problème de restauration',message:error.message});

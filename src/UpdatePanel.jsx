@@ -111,7 +111,7 @@ export default function UpdatePanel({ cartHasItems = false }) {
               </div>
               <div className="update-status-sub">
                 {info?.releaseDate && <><Calendar size={12}/> {formatDate(info.releaseDate)} · </>}
-                Téléchargement automatique en cours…
+                Téléchargement automatique en cours. L'installation attendra votre confirmation.
               </div>
               {info?.releaseNotes && (
                 <div className="update-release-notes">
@@ -149,7 +149,7 @@ export default function UpdatePanel({ cartHasItems = false }) {
               <div className="update-status-title">
                 Mise à jour prête — v{info?.version}
               </div>
-              <div className="update-status-sub">Redémarrez le logiciel pour installer la mise à jour.</div>
+              <div className="update-status-sub">La mise à jour est téléchargée. Cliquez sur Installer quand vous êtes prêt.</div>
               <div className="update-actions">
                 {confirmInstall && cartHasItems ? (
                   <div className="update-confirm-box">
@@ -162,7 +162,7 @@ export default function UpdatePanel({ cartHasItems = false }) {
                   </div>
                 ) : (
                   <button className="update-btn update-btn-primary" onClick={installNow}>
-                    <Zap size={15}/> Redémarrer et installer
+                    <Zap size={15}/> Installer la mise à jour
                   </button>
                 )}
               </div>

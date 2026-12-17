@@ -38,8 +38,8 @@ function App(){
       const version=data?.version||'inconnue';
       if(status==='available')addNotification({key:`update-available:${version}`,section:'settings',settingsTab:'updates',type:'info',title:'Nouvelle mise à jour disponible',message:`La version ${version} est en cours de téléchargement.`});
       if(status==='downloaded'){
-        addNotification({key:`update-downloaded:${version}`,section:'settings',settingsTab:'updates',type:'success',title:'Mise à jour prête',message:`La version ${version} sera installée au redémarrage.`});
-        notify('Mise à jour prête — Redémarrez pour installer la v'+version);
+        addNotification({key:`update-downloaded:${version}`,section:'settings',settingsTab:'updates',type:'success',title:'Mise à jour prête à installer',message:`La version ${version} est téléchargée. Installez-la depuis Paramètres > Mises à jour.`});
+        notify('Mise à jour téléchargée — installez la v'+version+' depuis Paramètres > Mises à jour.');
       }
       if(status==='error')addNotification({key:`update-error:${data?.message||'unknown'}`,section:'settings',settingsTab:'updates',type:'error',title:'Problème de mise à jour',message:data?.message||'La recherche de mise à jour a échoué.'});
     });
@@ -112,7 +112,7 @@ function App(){
         {id==='stock'&&todayStockOut<0&&<span className="navkey stockBadge">{todayStockOut}</span>}
         {['sales','stock','products','categories','settings'].includes(id)&&<NotificationBadge section={id} active={view===id&&id!=='settings'}/>}
       </button>)}</nav>
-      <div className="sidebottom"><div className={'offline '+(networkOnline===true?'is-online':networkOnline===false?'is-offline':'is-checking')} aria-live="polite"><span className="dot"/>{networkOnline===true?'En ligne':networkOnline===false?'Hors ligne':'Vérification de la connexion…'}</div><div className="usercard"><div className="avatar">{user.username[0].toUpperCase()}</div><div className="usertext"><b>{user.username}</b><small>{user.role}</small></div><button className="iconbtn" title="Déconnexion" onClick={()=>{call('logout').finally(()=>setUser(null))}}><LogOut size={16}/></button></div><div className="devCredit sideCredit">Créé par <b>badriidev.com</b></div></div>
+      <div className="sidebottom"><div className={'offline '+(networkOnline===true?'is-online':networkOnline===false?'is-offline':'is-checking')} aria-live="polite"><span className="dot"/>{networkOnline===true?'En ligne':networkOnline===false?'Hors ligne':'Vérification de la connexion…'}</div><div className="usercard"><div className={'avatar'+(settings.receipt_logo?' hasLogo':'')}>{settings.receipt_logo?<img src={settings.receipt_logo} alt="Logo du magasin"/>:user.username[0].toUpperCase()}</div><div className="usertext"><b>{user.username}</b><small>{user.role}</small></div><button className="iconbtn" title="Déconnexion" onClick={()=>{call('logout').finally(()=>setUser(null))}}><LogOut size={16}/></button></div><div className="devCredit sideCredit">Créé par <b>badriidev.com</b></div></div>
     </aside>
     <main className="main">
       <header className="topbar">
@@ -122,7 +122,7 @@ function App(){
           <time className="liveClock">{clock.toLocaleTimeString('fr-DZ',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})}</time>
           <NotificationCenter/>
           <button className="iconbtn" onClick={()=>{setDark(!dark);call('saveSettings',{theme:dark?'light':'dark'}).then(()=>setSettings({...settings,theme:dark?'light':'dark'}))}} title="Changer le thème">{dark?<Sun size={18}/>:<Moon size={18}/>}</button>
-          <div className="avatar small">{user.username[0].toUpperCase()}</div>
+          <div className={'avatar small'+(settings.receipt_logo?' hasLogo':'')}>{settings.receipt_logo?<img src={settings.receipt_logo} alt="Logo du magasin"/>:user.username[0].toUpperCase()}</div>
         </div>
       </header>
       <section className={view==='checkout'?'content checkoutContent':'content'} key={view}>
@@ -153,6 +153,7 @@ function Login({onLogin}){
     </section>
     <form className="login" onSubmit={async e=>{e.preventDefault();try{onLogin(await call('login',{username,password}))}catch(x){setError(x.message)}}}>
       <div className="loginLogoWrap"><img className="loginFullLogo" src={caballeroLogoFull} alt="CABALLERO Men's Clothing"/></div>
+      <div className="loginCardEyebrow"><span/> ESPACE DE GESTION</div>
       <h1>Bienvenue</h1>
       <p>Connectez-vous à votre espace de caisse.</p>
       <label>Identifiant<input autoFocus value={username} onChange={e=>setUsername(e.target.value)}/></label>
@@ -210,7 +211,7 @@ async function printReceipt(s,settings,silent=false){
   const receiptWidth=Number(settings.receipt_width)===58?58:80;
   const logoWidth=receiptWidth===58?42:52;
   const values={
-    logo:`<img src="${receiptLogo}" alt="CABALLERO" style="display:block;width:${logoWidth}mm;height:auto;max-width:95%;filter:brightness(0);margin:0 auto 3mm">`,
+    logo:`<img src="${escapeReceiptHtml(settings.receipt_logo||receiptLogo)}" alt="${escapeReceiptHtml(settings.store||'CABALLERO')}" style="display:block;width:${logoWidth}mm;height:auto;max-width:95%;filter:${settings.receipt_logo?'none':'brightness(0)'};margin:0 auto 3mm">`,
     store:settings.store&&settings.store!=='CABALLERO'?settings.store:'',
     address:settings.address||'',
     phone:settings.phone||'',
@@ -255,6 +256,17 @@ function SettingsPage({version,refresh,notify,settings,onSettings,user}){
     try{await call('saveSettings',form);onSettings(form);notify('Paramètres enregistrés.')}
     catch(error){notify(error.message)}
   }
+  function storeLogoChange(event){
+    const file=event.target.files?.[0];
+    event.target.value='';
+    if(!file)return;
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type))return notify('Choisis une image PNG, JPG ou WEBP.');
+    if(file.size>2*1024*1024)return notify('Le logo doit faire moins de 2 Mo.');
+    const reader=new FileReader();
+    reader.onload=()=>setForm(current=>({...current,receipt_logo:String(reader.result||'')}));
+    reader.onerror=()=>notify('Impossible de lire ce logo.');
+    reader.readAsDataURL(file);
+  }
   async function userSave(event){
     event.preventDefault();
     try{await call('saveUser',editUser);setEditUser(null);refresh();notify('Utilisateur enregistré.')}
@@ -269,6 +281,14 @@ function SettingsPage({version,refresh,notify,settings,onSettings,user}){
           <div className="panelhead"><div><h3>Informations du magasin</h3><p>Ces informations apparaissent sur vos tickets de caisse.</p></div></div>
           <div className="formgrid">
             <label className="span2">Nom du magasin<input value={form.store||''} onChange={event=>setForm({...form,store:event.target.value})}/></label>
+            <div className="span2 storeLogoSetting">
+              <div className="storeLogoCopy"><b>Logo du magasin</b><small>Il sera imprimé en haut de vos tickets de caisse.</small></div>
+              <div className="storeLogoPreview"><img src={form.receipt_logo||receiptLogo} alt="Aperçu du logo du magasin"/></div>
+              <div className="storeLogoActions">
+                <label className="secondary filebtn"><Upload size={15}/>{form.receipt_logo?'Remplacer le logo':'Ajouter un logo'}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={storeLogoChange}/></label>
+                {form.receipt_logo&&<button type="button" className="secondary" onClick={()=>setForm({...form,receipt_logo:''})}>Rétablir le logo CABALLERO</button>}
+              </div>
+            </div>
             <label className="span2">Adresse<input value={form.address||''} onChange={event=>setForm({...form,address:event.target.value})}/></label>
             <label>Téléphone<input value={form.phone||''} onChange={event=>setForm({...form,phone:event.target.value})}/></label>
             <label>Devise<input value={form.currency||'DA'} onChange={event=>setForm({...form,currency:event.target.value})}/></label>

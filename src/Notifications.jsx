@@ -179,8 +179,8 @@ export function NotificationCenter() {
           section: 'settings',
           settingsTab: 'updates',
           type: 'success',
-          title: 'Mise à jour prête',
-          message: `La version ${version} sera installée au redémarrage.`
+          title: 'Mise à jour prête à installer',
+          message: `La version ${version} est téléchargée. Installez-la depuis Paramètres > Mises à jour.`
         });
       } else if (status === 'error') {
         addNotification({
